@@ -12,10 +12,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from backend.ai_assistant import BriefingQuestionRequest, answer_emergency_briefing
+from backend.consequences import compute_consequences, evaluate_ending
+from backend.emergency import (
+    MissionInteractRequest,
+    TeamAssignRequest,
+    TeamReleaseRequest,
+    get_emergency_manager,
+    reset_emergency_manager,
+)
 from backend.simulation import (
     SimulationControlRequest,
     SimulationStartRequest,
@@ -26,8 +35,8 @@ from backend.simulation import (
 
 app = FastAPI(
     title="The Last Canopy API",
-    version="0.3.0-phase3",
-    description="Phase 3 wildfire and emergency simulation API for Everwild Reserve.",
+    version="0.5.0-phase5",
+    description="Phase 1–5 Everwild Reserve wildfire, rescue, AI briefing, and consequence API.",
 )
 
 app.add_middleware(
@@ -121,7 +130,7 @@ def health_check() -> dict[str, Any]:
         "status": "ok",
         "game": "The Last Canopy",
         "reserve": "Everwild Reserve",
-        "phase": 3,
+        "phase": 5,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -219,3 +228,96 @@ def api_simulation_impact() -> dict[str, Any]:
     """Return environmental impact metrics across Everwild Reserve."""
     sim = get_or_create_simulation()
     return {"sim_time": sim.get_snapshot()["sim_time"], "impact": sim.get_impact()}
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Rescue Missions, Teams, Evacuation, Wildlife & Resources
+# ---------------------------------------------------------------------------
+
+@app.get("/api/emergency/state")
+def api_emergency_state() -> dict[str, Any]:
+    """Return full Phase 4 emergency state + Phase 5 consequence indicators."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    return {
+        "emergency": em.get_snapshot(sim),
+        "consequences": compute_consequences(sim, em),
+    }
+
+
+@app.post("/api/emergency/reset")
+def api_emergency_reset() -> dict[str, Any]:
+    """Reset Phase 4 emergency missions/teams/resources."""
+    sim = get_or_create_simulation()
+    em = reset_emergency_manager()
+    return {
+        "emergency": em.get_snapshot(sim),
+        "consequences": compute_consequences(sim, em),
+    }
+
+
+@app.post("/api/emergency/mission/interact")
+def api_mission_interact(req: MissionInteractRequest) -> dict[str, Any]:
+    """Advance a physical 3D mission step with deterministic resource validation."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    try:
+        res = em.interact_mission(req.mission_id, req.action, sim)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    res["consequences"] = compute_consequences(sim, em)
+    return res
+
+
+@app.post("/api/emergency/team/assign")
+def api_team_assign(req: TeamAssignRequest) -> dict[str, Any]:
+    """Assign an available emergency response team to an active mission."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    try:
+        res = em.assign_team(req.team_id, req.mission_id, sim)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    res["consequences"] = compute_consequences(sim, em)
+    return res
+
+
+@app.post("/api/emergency/team/release")
+def api_team_release(req: TeamReleaseRequest) -> dict[str, Any]:
+    """Release an assigned team back to available reserve readiness."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    try:
+        res = em.release_team(req.team_id, sim)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    res["consequences"] = compute_consequences(sim, em)
+    return res
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: AI Briefing Assistant, Consequences & Final Ending Evaluation
+# ---------------------------------------------------------------------------
+
+@app.post("/api/ai/briefing")
+def api_ai_briefing(req: BriefingQuestionRequest) -> dict[str, Any]:
+    """Ask the HQ Emergency Briefing Assistant about live reserve conditions."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    return answer_emergency_briefing(req.question, sim, em)
+
+
+@app.get("/api/consequences")
+def api_consequences() -> dict[str, Any]:
+    """Return the 6 central consequence indicators and explainable decision log."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    return compute_consequences(sim, em)
+
+
+@app.post("/api/ending/evaluate")
+def api_ending_evaluate() -> dict[str, Any]:
+    """Evaluate final ending deterministically and return End-of-Game Report."""
+    sim = get_or_create_simulation()
+    em = get_emergency_manager()
+    return evaluate_ending(sim, em)

@@ -28,13 +28,17 @@
 - Upgraded HQ Command Centre (`B`) with Briefing, Weather & Sim controls (`Pause`/`Resume`/`1×`/`2×`/`4×`/`+1 Tick`/`Reset`), Environmental Impact, and Reports (`R`).
 - FastAPI simulation endpoints: `/api/simulation/start`, `/state`, `/tick`, `/control`, `/weather`, `/reports`, `/impact`.
 
-## Phase 4: Firefighting & Response Mechanics (NOT STARTED)
-- Coordinator firefighting tools, firebreak clearing, water-drop requests via helipad.
-- Dispatchable ranger units and equipment allocation.
+## Phase 4: Rescue & Emergency Management (COMPLETE)
+- 5 physical 3D interactive missions inside Everwild Reserve (`Missing Hikers`, `Injured Ranger`, `Pinewood Village Evacuation`, `Wildlife Protection`, `Emergency Supply Delivery`) with glowing pickup & safe-zone beacons.
+- 5 assignable Emergency Response Teams (`Forest Rangers`, `Search and Rescue`, `Medical Response`, `Wildlife Protection`, `Emergency Logistics`) with specialist match bonuses & readiness tracking.
+- Limited emergency resources (`Medical Supplies`, `Rescue Equipment`, `Transport Capacity`, `Emergency Provisions`) with strict insufficiency feedback.
+- Live Pinewood Village evacuation & Greenwood wildlife protection tracking linked to Phase 3 wildfire simulation.
 
-## Phase 5: Rescue Missions & Incident Command (NOT STARTED)
-- Pinewood Village evacuation workflows and stranded hiker rescues.
-- Dynamic radio incident feeds and branching tactical objectives.
+## Phase 5: AI Intelligence & Consequence System (COMPLETE)
+- Optional cached Gemini AI Emergency Briefing Assistant (`backend/ai_assistant.py`) grounded strictly in verified live game state, with factual rule-based fallback when no API key is set.
+- Central Decision Consequence Engine (`backend/consequences.py`) tracking 6 indicators (`Human Safety`, `Wildlife Protection`, `Forest Conservation`, `Team Readiness`, `Emergency Resources`, `Community Confidence`) + explainable decision log.
+- 3 deterministic endings evaluated from cumulative gameplay (`THE FOREST LIVES`, `A COSTLY VICTORY`, `THE BURNING LEGACY`) with full End-of-Game Report & restart flow.
+- API routes: `/api/emergency/state`, `/mission/interact`, `/team/assign`, `/team/release`, `/reset`, `/api/ai/briefing`, `/api/consequences`, `/api/ending/evaluate`.
 
 ## Phase 6: Campaign Polish & Release (NOT STARTED)
 - Full campaign arc, multiple evaluation outcomes, audio mix, accessibility, and final Pentium-class profiling.

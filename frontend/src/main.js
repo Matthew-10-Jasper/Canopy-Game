@@ -2,6 +2,7 @@ import * as THREE from "three";
 import "./style.css";
 import { createPlayerCharacter } from "./entities/player.js";
 import { createPlayerController } from "./systems/controller.js";
+import { createEmergencyClient } from "./systems/emergencyClient.js";
 import { createInteractionSystem } from "./systems/interactions.js";
 import { createSimulationClient } from "./systems/simulationClient.js";
 import { loadSave, loadSettings, saveSettings, writeSave } from "./systems/storage.js";
@@ -19,28 +20,30 @@ import {
   createSkyDome,
   createSoaringBirds,
 } from "./world/foliage.js";
+import { createMissionMarkers } from "./world/missionMarkers.js";
 import { createDistantMountains, createTerrain } from "./world/terrain.js";
 import { createRiver } from "./world/water.js";
 import { createWildfireVisuals } from "./world/wildfireVisuals.js";
 
 const FALLBACK_BRIEFING = {
-  code: "EW-BRIEF-003",
+  code: "EW-BRIEF-005",
   date_label: "Day 1 · 16:15 Local Time",
   sender: "Regional Forestry Directorate",
-  title: "Everwild Reserve — Wildfire Simulation Briefing",
+  title: "Everwild Reserve — Emergency Operations",
   summary:
-    "Automated sensors report an initial wildfire outbreak in Greenwood Forest. Use the Command Centre [B], Regional Fire Map [M], and Emergency Alerts [R] to monitor simplified fire spread and weather conditions.",
+    "Explore Everwild Reserve, coordinate rescue missions in Greenwood, Pinewood, and Highland Ridge, assign specialist teams, manage limited supplies, and consult HQ Intelligence [B].",
   objectives: [
-    "Monitor the outbreak in Greenwood Forest and track wind direction toward Everwild Creek and Highland Ridge.",
-    "Open the Regional Map [M] to inspect Healthy, Warning, Burning, and Burned zones.",
-    "Review Emergency Reports [R] and Command Centre controls (Pause, Resume, Speed).",
+    "Locate stranded hikers in Greenwood Forest and guide them to the HQ Helipad.",
+    "Stabilize the injured ranger near Highland Ridge and evacuate to Pinewood Clinic.",
+    "Assist Pinewood Village evacuation and protect displaced wildlife near Everwild Creek.",
   ],
-  note: "Simplified educational game simulation (offline fallback active).",
+  note: "Simplified educational simulation — Phase 6 campaign polish not started.",
 };
 
 let mode = "menu";
 let briefingRead = false;
 let saveTimer = 0;
+let activeMissionSpot = null;
 
 const settings = loadSettings();
 const canvas = document.getElementById("game-canvas");
@@ -113,6 +116,9 @@ scene.add(foliage.group);
 const wildfireVisuals = createWildfireVisuals(scene);
 scene.add(wildfireVisuals.group);
 
+const missionMarkers = createMissionMarkers();
+scene.add(missionMarkers.group);
+
 const colliders = [...structures.colliders, ...foliage.treeColliders];
 
 const player = createPlayerCharacter();
@@ -142,16 +148,27 @@ function applyQuality(presetKey) {
 applyQuality(settings.quality);
 
 // ---------------------------------------------------------------------------
-// Simulation Client & UI Integration
+// Simulation, Emergency & AI Clients
 // ---------------------------------------------------------------------------
 const discovery = createDiscoveryBanner();
 const alerts = createAlertStack();
+
+const emergencyClient = createEmergencyClient({
+  onUpdate(emSnap, consSnap) {
+    missionMarkers.syncMissions(emSnap);
+    overlays.refreshEmergency(emSnap, consSnap);
+  },
+  onToast(message, sev) {
+    alerts.push([{ severity: (sev || "INFO").toUpperCase(), sim_time: simClient.getState()?.sim_time || "", message }]);
+  },
+});
 
 const simClient = createSimulationClient({
   onStateUpdate(snap) {
     wildfireVisuals.syncSnapshot(snap);
     overlays.refreshSimulation(snap);
     updateWeatherHud(snap);
+    emergencyClient.refresh();
   },
   onNewReports(freshReports) {
     if (mode === "playing") alerts.push(freshReports);
@@ -166,6 +183,16 @@ function updateWeatherHud(snap) {
   hudRiskPill.textContent = w.risk_level;
   hudRiskPill.className = `risk-pill risk-${(w.risk_level || "LOW").toLowerCase()}`;
   hudAlertCount.textContent = String((snap.reports || []).length);
+}
+
+async function restartWholeOperation() {
+  briefingRead = false;
+  discovery.reset();
+  controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
+  persistProgress();
+  await simClient.reset(202603);
+  await emergencyClient.reset();
+  enterPlayMode();
 }
 
 const overlays = createOverlays({
@@ -185,8 +212,25 @@ const overlays = createOverlays({
     },
     onSetSpeed: (speed) => simClient.setControl({ speed }),
     onStep: () => simClient.advanceTick(1),
-    onReset: () => simClient.reset(202603),
+    onReset: () => {
+      simClient.reset(202603);
+      emergencyClient.reset();
+    },
   },
+  emergencyActions: {
+    onAssignTeam: (teamId, missionId) => emergencyClient.assignTeam(teamId, missionId),
+    onReleaseTeam: (teamId) => emergencyClient.releaseTeam(teamId),
+    onAskAI: (question) => emergencyClient.askBriefingAI(question),
+    onEvaluateEnding: async () => {
+      try {
+        const rep = await emergencyClient.evaluateEnding();
+        overlays.openEndingReport(rep);
+      } catch (err) {
+        alerts.push([{ severity: "WARNING", sim_time: "", message: err.message }]);
+      }
+    },
+  },
+  onRestartAll: restartWholeOperation,
 });
 
 async function checkBackendHealth() {
@@ -194,7 +238,7 @@ async function checkBackendHealth() {
     const res = await fetch("/api/health");
     if (!res.ok) throw new Error("not ok");
     const data = await res.json();
-    menu.setBackendStatus(data.status === "ok", null, data.phase || 3);
+    menu.setBackendStatus(data.status === "ok", null, data.phase || 5);
   } catch {
     menu.setBackendStatus(false, "API Offline · Local Mode");
   }
@@ -221,9 +265,10 @@ function persistProgress() {
   }).catch(() => {});
 }
 
-async function openCommandModal(tab = "briefing") {
+async function openCommandModal(tab = "missions") {
   controller.setEnabled(false);
   briefingRead = true;
+  await emergencyClient.refresh();
   const briefing = await fetchBriefing();
   overlays.openBriefing(briefing, simClient.getState(), tab);
   persistProgress();
@@ -245,7 +290,7 @@ function openPauseModal() {
   overlays.openPause({
     onResume: () => controller.setEnabled(true),
     onMap: openMapModal,
-    onBriefing: () => openCommandModal("weather"),
+    onBriefing: () => openCommandModal("missions"),
     onSettings: () => overlays.openSettings(),
     onMainMenu: returnToMenu,
   });
@@ -254,9 +299,10 @@ function openPauseModal() {
 const interactions = createInteractionSystem({
   player,
   onInteract(spot) {
-    if (spot.action === "open_briefing") openCommandModal("briefing");
+    if (spot.action === "open_briefing") openCommandModal("missions");
     else if (spot.action === "open_map") openMapModal();
-    else if (spot.id === "radio_console") openCommandModal("reports");
+    else if (spot.id === "radio_console") openCommandModal("ai");
+    else if (spot.id === "supply_rack") openCommandModal("teams");
     else {
       controller.setEnabled(false);
       overlays.openStationInfo(spot.title, spot.body);
@@ -288,7 +334,7 @@ const cinematic = createCinematicController({
   camera,
   onComplete() {
     enterPlayMode();
-    openCommandModal("briefing");
+    openCommandModal("missions");
   },
 });
 
@@ -299,6 +345,7 @@ const menu = createMainMenu({
     controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
     persistProgress();
     simClient.reset(202603);
+    emergencyClient.reset();
     menu.setVisible(false);
     hud.classList.add("hidden");
     mode = "cinematic";
@@ -311,6 +358,7 @@ const menu = createMainMenu({
     discovery.reset();
     controller.setSpawn(save.x, save.z, save.yaw);
     simClient.init();
+    emergencyClient.refresh();
     enterPlayMode();
   },
   onSettings: () => overlays.openSettings(),
@@ -326,7 +374,7 @@ uiRoot.appendChild(alerts.el);
 uiRoot.appendChild(overlays.el);
 
 document.getElementById("hud-btn-map").addEventListener("click", openMapModal);
-document.getElementById("hud-btn-briefing").addEventListener("click", () => openCommandModal("weather"));
+document.getElementById("hud-btn-briefing").addEventListener("click", () => openCommandModal("missions"));
 document.getElementById("hud-btn-reports").addEventListener("click", openReportsModal);
 document.getElementById("hud-btn-menu").addEventListener("click", openPauseModal);
 
@@ -347,11 +395,15 @@ window.addEventListener("keydown", (e) => {
       return;
     }
     if (e.code === "KeyB") {
-      openCommandModal("weather");
+      openCommandModal("missions");
       return;
     }
     if (e.code === "KeyR") {
       openReportsModal();
+      return;
+    }
+    if (e.code === "KeyE" && activeMissionSpot) {
+      emergencyClient.interactMission(activeMissionSpot.missionId, activeMissionSpot.action);
       return;
     }
     interactions.handleKeyDown(e, true);
@@ -388,6 +440,7 @@ function animate() {
   foliage.updateWind(elapsed);
   birds.update(elapsed);
   wildfireVisuals.update(elapsed, player.mesh.position);
+  missionMarkers.update(elapsed, player.mesh.position);
   simClient.update(dt, mode === "playing");
 
   clouds.children.forEach((c) => {
@@ -405,7 +458,6 @@ function animate() {
     r.rotation.z = elapsed * 0.7 + idx;
   });
 
-  // Subtle lightweight smoke visibility fog near active fire zones
   const smokeNear = wildfireVisuals.getLocalSmokeDensity(player.mesh.position);
   const targetFogDensity = 0.0041 + smokeNear * 0.0068;
   scene.fog.density += (targetFogDensity - scene.fog.density) * Math.min(1, dt * 1.8);
@@ -430,9 +482,12 @@ function animate() {
     hudCoords.textContent = `X ${p.x.toFixed(1)} · Z ${p.z.toFixed(1)} · ${p.y.toFixed(1)}m`;
     discovery.notify(loc);
 
-    const activeSpot = overlays.isOpen() ? null : interactions.update();
-    hudPrompt.classList.toggle("hidden", !activeSpot);
-    if (activeSpot) hudPromptText.textContent = activeSpot.prompt;
+    // Physical mission markers take priority when standing right at a rescue target or drop-off
+    activeMissionSpot = overlays.isOpen() ? null : missionMarkers.findNearbyMissionSpot(p, emergencyClient.getState());
+    const hqSpot = overlays.isOpen() || activeMissionSpot ? null : interactions.update();
+    const promptSpot = activeMissionSpot || hqSpot;
+    hudPrompt.classList.toggle("hidden", !promptSpot);
+    if (promptSpot) hudPromptText.textContent = promptSpot.prompt;
 
     saveTimer += dt;
     if (saveTimer > 8) {
@@ -445,5 +500,5 @@ function animate() {
 }
 
 checkBackendHealth();
-simClient.init();
+simClient.init().then(() => emergencyClient.refresh());
 animate();

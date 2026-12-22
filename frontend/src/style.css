@@ -670,6 +670,93 @@ html, body {
   margin-right: 6px;
 }
 
+/* ---------- Phase 4 & 5 Missions, Teams, AI Briefing & Endings ---------- */
+.cc-grid.two-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mini-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.mini-bar i { display: block; height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+
+.missions-list, .teams-scroll {
+  max-height: 290px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+  margin-top: 10px;
+}
+.mission-card {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(11, 20, 25, 0.68);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--amber);
+}
+.mission-card.st-completed { border-left-color: #34D399; opacity: 0.85; }
+.mission-card.st-in_progress { border-left-color: var(--teal); }
+.mission-card.st-failed { border-left-color: #F43F5E; }
+.mission-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.mission-loc { font-size: 0.72rem; color: var(--muted); margin-left: 6px; }
+.mission-badges { display: flex; gap: 5px; flex-shrink: 0; }
+.urg-badge { font-size: 0.6rem; font-weight: 800; padding: 2px 6px; border-radius: 999px; }
+.urg-moderate { background: rgba(96, 165, 250, 0.22); color: #BFDBFE; }
+.urg-high { background: rgba(245, 158, 11, 0.24); color: #FDE68A; }
+.urg-critical { background: rgba(244, 63, 94, 0.28); color: #FECDD3; }
+.mission-desc { margin: 5px 0; font-size: 0.78rem; color: #CBD5E1; }
+.mission-obj { font-size: 0.74rem; color: #E2E8F0; margin-bottom: 6px; }
+.mission-summary { margin: 4px 0 0; font-size: 0.75rem; color: #6EE7B7; }
+.mission-team-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.team-assigned-lbl { font-size: 0.72rem; color: var(--muted); }
+.assign-wrap { display: flex; gap: 6px; }
+.team-select {
+  background: var(--ink);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+}
+
+.ai-log {
+  min-height: 120px;
+  max-height: 200px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(11, 20, 25, 0.6);
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.ai-msg { padding: 8px 11px; border-radius: 10px; font-size: 0.82rem; }
+.ai-msg.user { background: rgba(59, 130, 246, 0.22); align-self: flex-end; max-width: 85%; }
+.ai-msg.assistant { background: rgba(19, 34, 41, 0.92); border-left: 3px solid var(--teal); max-width: 92%; }
+.ai-msg-meta { font-size: 0.65rem; color: var(--muted); margin-bottom: 2px; font-weight: 700; }
+.ai-msg p { margin: 0; color: #E2E8F0; line-height: 1.45; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.ai-chip { font-size: 0.68rem; padding: 4px 8px; }
+.ai-form { display: flex; gap: 8px; }
+.ai-form input {
+  flex: 1;
+  background: rgba(11, 20, 25, 0.85);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.82rem;
+}
+.ctrl-btn.end-btn { border-color: rgba(45, 212, 191, 0.55); color: var(--teal); }
+.ending-modal { width: min(740px, 100%); }
+.ending-modal.tone-hopeful { border-color: rgba(52, 211, 153, 0.6); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 46px rgba(52, 211, 153, 0.2); }
+.ending-modal.tone-somber { border-color: rgba(244, 63, 94, 0.6); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 46px rgba(244, 63, 94, 0.22); }
+
 @media (max-width: 760px) {
   .menu-overlay { padding: 28px 24px 20px; }
   .map-layout { grid-template-columns: 1fr; }

@@ -15,14 +15,32 @@ const ZONE_STROKE = {
   BURNED: "rgba(120, 113, 108, 0.5)",
 };
 
-/**
- * Reusable in-game modal system:
- *  - Command Centre (tabs: Briefing, Wildfire & Weather, Impact, Emergency Reports + Sim Controls)
- *  - Interactive Regional Reserve Map (6x6 sim zones, wind arrow, origin, hazardous routes, creek & bridge)
- *  - Station Inspection info card
- *  - Pause, Settings, Credits & Exit screens
- */
-export function createOverlays({ settings, onSettingsChange, onCloseAny, simActions }) {
+const INDICATOR_LABELS = {
+  human_safety: "Human Safety",
+  wildlife_protection: "Wildlife Protection",
+  forest_conservation: "Forest Conservation",
+  team_readiness: "Team Readiness",
+  emergency_resources: "Emergency Resources",
+  community_confidence: "Community Confidence",
+};
+
+const AI_QUICK_QUESTIONS = [
+  "What is the current wildfire situation?",
+  "Which location is under the greatest threat?",
+  "What missions are still incomplete?",
+  "Which emergency teams are available?",
+  "What resources are running low?",
+  "What should I prioritise next?",
+];
+
+export function createOverlays({
+  settings,
+  onSettingsChange,
+  onCloseAny,
+  simActions,
+  emergencyActions,
+  onRestartAll,
+}) {
   const host = document.createElement("div");
   host.id = "modal-host";
   host.className = "modal-host hidden";
@@ -30,11 +48,15 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
 
   const card = host.querySelector("#modal-card");
   let isOpen = false;
-  let activeModal = null; // null | "command" | "map" | "reports" | "other"
-  let activeTab = "briefing";
+  let activeModal = null;
+  let activeTab = "missions";
   let lastBriefing = null;
   let lastSim = null;
+  let lastEmergency = null;
+  let lastConsequences = null;
   let lastPlayerPos = { x: 0, z: 0 };
+  let aiChatHistory = [];
+  let aiBusy = false;
 
   function close() {
     isOpen = false;
@@ -75,7 +97,8 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
         <button type="button" class="ctrl-btn ${sim.speed === 2 ? "active" : ""}" data-sim="speed-2">2&times;</button>
         <button type="button" class="ctrl-btn ${sim.speed === 4 ? "active" : ""}" data-sim="speed-4">4&times;</button>
         <button type="button" class="ctrl-btn" data-sim="step">+1 Tick</button>
-        <button type="button" class="ctrl-btn danger" data-sim="reset">Reset</button>
+        <button type="button" class="ctrl-btn danger" data-sim="reset">Reset Sim</button>
+        <button type="button" class="ctrl-btn end-btn" data-sim="ending">Conclude &amp; Report</button>
       </div>
     `;
   }
@@ -90,14 +113,190 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
         else if (act === "speed-4") simActions?.onSetSpeed?.(4);
         else if (act === "step") simActions?.onStep?.();
         else if (act === "reset") simActions?.onReset?.();
+        else if (act === "ending") emergencyActions?.onEvaluateEnding?.();
       });
     });
   }
 
-  function renderReportsList(reports) {
-    if (!reports || reports.length === 0) {
-      return `<p class="modal-body" style="color:var(--muted);font-style:italic;">No emergency reports logged yet.</p>`;
-    }
+  function renderMissionsTab() {
+    const em = lastEmergency;
+    if (!em) return `<p class="modal-body">Emergency management state loading...</p>`;
+    const availTeams = em.teams.filter((t) => t.status === "AVAILABLE");
+
+    return `
+      <div class="missions-list">
+        ${em.missions
+          .map((m) => {
+            const costTxt = Object.entries(m.resource_cost)
+              .map(([k, v]) => `${em.resource_labels[k] || k}: ${v}`)
+              .join(" · ");
+            const assigned = em.teams.find((t) => t.id === m.assigned_team_id);
+            const activeObj = m.objectives.find((o) => !o.done)?.label || "All objectives completed.";
+            const canAssign = m.status === "AVAILABLE" || m.status === "IN_PROGRESS";
+            const options = availTeams
+              .map((t) => `<option value="${t.id}">${t.name} (${t.category})</option>`)
+              .join("");
+
+            return `
+              <div class="mission-card st-${m.status.toLowerCase()}">
+                <div class="mission-head">
+                  <div>
+                    <strong>${m.title}</strong>
+                    <span class="mission-loc">${m.location_name}</span>
+                  </div>
+                  <div class="mission-badges">
+                    <span class="urg-badge urg-${m.urgency.toLowerCase()}">${m.urgency}</span>
+                    <span class="state-chip st-${m.status === "COMPLETED" ? "healthy" : m.status === "FAILED" ? "burning" : m.status === "IN_PROGRESS" ? "warning" : "burned"}">${m.status.replace("_", " ")}</span>
+                  </div>
+                </div>
+                <p class="mission-desc">${m.description}</p>
+                <div class="mission-obj">Next: <strong>${activeObj}</strong> &middot; Cost: <span>${costTxt}</span></div>
+                ${
+                  canAssign
+                    ? `
+                  <div class="mission-team-row">
+                    <span class="team-assigned-lbl">${assigned ? `Assigned: <strong>${assigned.name}</strong>` : `Rec: ${m.recommended_category}`}</span>
+                    ${
+                      availTeams.length
+                        ? `<div class="assign-wrap">
+                            <select class="team-select" data-mission="${m.id}">
+                              <option value="">Assign team...</option>
+                              ${options}
+                            </select>
+                            <button type="button" class="ctrl-btn" data-assign="${m.id}">Dispatch</button>
+                          </div>`
+                        : `<span class="mission-loc">No free teams</span>`
+                    }
+                  </div>`
+                    : `<p class="mission-summary">${m.consequence_summary || ""}</p>`
+                }
+              </div>`;
+          })
+          .join("")}
+      </div>
+      <p class="modal-footnote">Move to the glowing 3D mission beacons inside Everwild Reserve and press <strong>E</strong> to complete physical rescue &amp; delivery steps.</p>
+    `;
+  }
+
+  function renderTeamsResourcesTab() {
+    const em = lastEmergency;
+    if (!em) return `<p class="modal-body">Loading reserve teams...</p>`;
+
+    const resRows = Object.entries(em.resources)
+      .map(([k, val]) => {
+        const max = em.max_resources[k] || 6;
+        const pct = Math.round((val / max) * 100);
+        return `
+          <div class="cc-stat">
+            <span>${em.resource_labels[k] || k}</span>
+            <strong>${val} / ${max}</strong>
+            <div class="mini-bar"><i style="width:${pct}%;background:${val <= 2 ? "#F43F5E" : "#2DD4BF"};"></i></div>
+          </div>`;
+      })
+      .join("");
+
+    const teamRows = em.teams
+      .map(
+        (t) => `
+        <div class="loc-status-row">
+          <div>
+            <strong>${t.name}</strong>
+            <div class="legend-coords">${t.category} &middot; ${t.location} &middot; Ready ${t.readiness}%</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="state-chip ${t.status === "AVAILABLE" ? "st-healthy" : "st-warning"}">${t.status}</span>
+            ${t.status === "ASSIGNED" ? `<button type="button" class="ctrl-btn" data-release="${t.id}">Release</button>` : ""}
+          </div>
+        </div>`
+      )
+      .join("");
+
+    const ev = em.evacuation;
+    const wl = em.wildlife;
+    return `
+      <div class="cc-grid two-col">${resRows}</div>
+      <div class="cc-loc-grid" style="margin-top:12px;">
+        <div class="cc-stat">
+          <span>Pinewood Evacuation (${ev.threat_level})</span>
+          <strong>${ev.evacuated_residents} / ${ev.total_residents} Safe</strong>
+          <div class="legend-coords">Road: ${ev.road_status}</div>
+        </div>
+        <div class="cc-stat">
+          <span>Wildlife Protection</span>
+          <strong>${wl.protected_wildlife} / ${wl.total_needing_help} Guided</strong>
+          <div class="legend-coords">Habitat dmg: ${wl.habitat_damage_pct}%</div>
+        </div>
+      </div>
+      <div class="teams-scroll">${teamRows}</div>
+    `;
+  }
+
+  function renderWeatherImpactTab() {
+    const sim = lastSim;
+    const cons = lastConsequences;
+    if (!sim) return `<p class="modal-body">Simulation offline.</p>`;
+    const w = sim.weather;
+    const imp = sim.impact;
+
+    const indHtml = cons
+      ? Object.entries(cons.indicators)
+          .map(
+            ([k, v]) => `
+            <div class="cc-stat">
+              <span>${INDICATOR_LABELS[k] || k}</span>
+              <strong>${v} / 100</strong>
+              <div class="mini-bar"><i style="width:${v}%;background:${v >= 70 ? "#34D399" : v >= 45 ? "#F59E0B" : "#F43F5E"};"></i></div>
+            </div>`
+          )
+          .join("")
+      : "";
+
+    return `
+      <div class="cc-grid">
+        <div class="cc-stat"><span>Weather</span><strong>${w.temperature_c}&deg;C · ${w.humidity_pct}%</strong></div>
+        <div class="cc-stat"><span>Wind</span><strong>${w.wind_cardinal} ${w.wind_speed_kmh} km/h</strong></div>
+        <div class="cc-stat"><span>Rain / Risk</span><strong>${w.rainfall_mm}mm · ${w.risk_level}</strong></div>
+      </div>
+      <p class="legend-eyebrow" style="margin:12px 0 6px;">CONSEQUENCE INDICATORS (AVG: ${cons?.average_score ?? "--"})</p>
+      <div class="cc-grid">${indHtml}</div>
+      <p class="modal-body" style="margin:10px 0 0;font-size:0.8rem;">
+        Affected: <strong>${imp.affected_area_ha} / ${imp.total_area_ha} ha</strong> (${imp.burning_zones} burning, ${imp.warning_zones} warning, ${imp.burned_zones} burned) &middot; Forest health: <strong>${imp.forest_condition_pct}%</strong>
+      </p>
+      ${renderSimControlsBar(sim)}
+      <p class="modal-footnote">${sim.model_note}</p>
+    `;
+  }
+
+  function renderAIAssistantTab() {
+    const bubbles = aiChatHistory.length
+      ? aiChatHistory
+          .map(
+            (m) => `
+          <div class="ai-msg ${m.role}">
+            <div class="ai-msg-meta">${m.role === "user" ? "Coordinator" : `HQ Assistant · ${m.source === "gemini" ? "Live AI" : "Rule-based"}`}</div>
+            <p>${m.text}</p>
+          </div>`
+          )
+          .join("")
+      : `<p class="modal-body" style="color:var(--muted);font-style:italic;">Ask about wildfire conditions, threatened locations, incomplete missions, team availability, resources, or priorities.</p>`;
+
+    const chips = AI_QUICK_QUESTIONS.map(
+      (q) => `<button type="button" class="ctrl-btn ai-chip" data-aiq="${q}" ${aiBusy ? "disabled" : ""}>${q}</button>`
+    ).join("");
+
+    return `
+      <div class="ai-log" id="ai-log">${bubbles}${aiBusy ? `<div class="ai-msg assistant"><p><em>Analyzing live Everwild Reserve telemetry...</em></p></div>` : ""}</div>
+      <div class="ai-chips">${chips}</div>
+      <form id="ai-form" class="ai-form" autocomplete="off">
+        <input id="ai-input" type="text" maxlength="300" placeholder="Ask HQ Intelligence..." ${aiBusy ? "disabled" : ""} />
+        <button type="submit" class="menu-btn primary compact" ${aiBusy ? "disabled" : ""}>Ask</button>
+      </form>
+    `;
+  }
+
+  function renderReportsTab() {
+    const reports = lastSim?.reports || [];
+    const decs = lastConsequences?.decision_log || [];
     return `
       <div class="reports-scroll">
         ${[...reports]
@@ -113,91 +312,44 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
           </div>`
           )
           .join("")}
+        ${[...decs]
+          .reverse()
+          .map(
+            (d) => `
+          <div class="report-item sev-info">
+            <div class="report-head">
+              <span class="sev-badge sev-info">OUTCOME</span>
+              <span class="report-time">${d.sim_time}</span>
+            </div>
+            <p>${d.reason}</p>
+          </div>`
+          )
+          .join("")}
       </div>
+      ${renderSimControlsBar(lastSim)}
     `;
   }
 
   function renderCommandCentre() {
-    const briefing = lastBriefing || {};
-    const sim = lastSim;
-    const w = sim?.weather || {};
-    const imp = sim?.impact || {};
-
-    let tabBody = "";
-    if (activeTab === "briefing") {
-      const objs = (briefing.objectives || []).map((o) => `<li>${o}</li>`).join("");
-      tabBody = `
-        <p class="modal-sender">From: <strong>${briefing.sender || "Regional Forestry Directorate"}</strong> &middot; ${sim?.sim_time || briefing.date_label || ""}</p>
-        <p class="modal-body">${briefing.summary || "Monitoring Everwild Reserve baseline wildfire simulation."}</p>
-        <div class="briefing-box">
-          <h3>Phase 3 Monitoring Objectives</h3>
-          <ul>${objs}</ul>
-        </div>
-        <p class="modal-footnote">${sim?.model_note || briefing.note || ""}</p>
-      `;
-    } else if (activeTab === "weather" && sim) {
-      tabBody = `
-        <div class="cc-grid">
-          <div class="cc-stat"><span>Temperature</span><strong>${w.temperature_c}&deg;C</strong></div>
-          <div class="cc-stat"><span>Humidity</span><strong>${w.humidity_pct}%</strong></div>
-          <div class="cc-stat"><span>Wind</span><strong>${w.wind_cardinal} ${w.wind_speed_kmh} km/h</strong></div>
-          <div class="cc-stat"><span>Rainfall</span><strong>${w.rainfall_mm} mm/h</strong></div>
-          <div class="cc-stat"><span>Dryness</span><strong>${Math.round((w.dryness_index || 0) * 100)}%</strong></div>
-          <div class="cc-stat"><span>Fire Risk</span><strong class="risk-${(w.risk_level || "LOW").toLowerCase()}">${w.risk_level}</strong></div>
-        </div>
-        <p class="modal-body" style="margin-top:12px;">Condition: <strong>${w.condition}</strong> &middot; Sim Tick #${sim.tick} (${sim.sim_time}).</p>
-        ${renderSimControlsBar(sim)}
-        <p class="modal-footnote">${sim.model_note}</p>
-      `;
-    } else if (activeTab === "impact" && sim) {
-      const locRows = Object.values(imp.location_status || {})
-        .map(
-          (l) => `
-          <div class="loc-status-row">
-            <strong>${l.name}</strong>
-            <span class="state-chip st-${l.state.toLowerCase()}">${l.state}</span>
-          </div>`
-        )
-        .join("");
-      const habs = (imp.habitats_at_risk || []).length
-        ? imp.habitats_at_risk.join(" &middot; ")
-        : "None currently threatened";
-      const infra = (imp.infrastructure_at_risk || []).length
-        ? imp.infrastructure_at_risk.join(" &middot; ")
-        : "None currently threatened";
-
-      tabBody = `
-        <div class="cc-grid">
-          <div class="cc-stat"><span>Affected Area</span><strong>${imp.affected_area_ha} / ${imp.total_area_ha} ha</strong></div>
-          <div class="cc-stat"><span>Forest Health</span><strong>${imp.forest_condition_pct}%</strong></div>
-          <div class="cc-stat"><span>Burning Zones</span><strong style="color:#FB7185;">${imp.burning_zones}</strong></div>
-          <div class="cc-stat"><span>Warning Zones</span><strong style="color:#FBBF24;">${imp.warning_zones}</strong></div>
-          <div class="cc-stat"><span>Burned Zones</span><strong>${imp.burned_zones}</strong></div>
-          <div class="cc-stat"><span>Healthy Zones</span><strong style="color:#34D399;">${imp.healthy_zones}</strong></div>
-        </div>
-        <div class="cc-loc-grid">${locRows}</div>
-        <p class="modal-body" style="margin-top:10px;font-size:0.84rem;"><strong>Habitats at Risk:</strong> ${habs}<br/><strong>Infrastructure at Risk:</strong> ${infra}</p>
-        ${renderSimControlsBar(sim)}
-      `;
-    } else if (activeTab === "reports") {
-      tabBody = `
-        ${renderReportsList(sim?.reports || [])}
-        ${renderSimControlsBar(sim)}
-      `;
-    } else {
-      tabBody = `<p class="modal-body">Simulation telemetry unavailable (backend offline).</p>`;
-    }
+    const mc = lastEmergency?.mission_counts;
+    let body = "";
+    if (activeTab === "missions") body = renderMissionsTab();
+    else if (activeTab === "teams") body = renderTeamsResourcesTab();
+    else if (activeTab === "weather") body = renderWeatherImpactTab();
+    else if (activeTab === "ai") body = renderAIAssistantTab();
+    else if (activeTab === "reports") body = renderReportsTab();
 
     card.className = "modal-card cc-card";
     card.innerHTML = `
-      ${renderHeader("RANGER HQ · COMMAND CENTRE", "Wildfire & Reserve Telemetry")}
+      ${renderHeader("RANGER HQ · COMMAND CENTRE", `Emergency Operations${mc ? ` (${mc.completed}/${mc.total} Complete)` : ""}`)}
       <div class="cc-tabs" role="tablist">
-        <button type="button" class="cc-tab ${activeTab === "briefing" ? "active" : ""}" data-tab="briefing">Briefing</button>
-        <button type="button" class="cc-tab ${activeTab === "weather" ? "active" : ""}" data-tab="weather">Weather &amp; Sim</button>
-        <button type="button" class="cc-tab ${activeTab === "impact" ? "active" : ""}" data-tab="impact">Impact</button>
-        <button type="button" class="cc-tab ${activeTab === "reports" ? "active" : ""}" data-tab="reports">Reports (${sim?.reports?.length || 0})</button>
+        <button type="button" class="cc-tab ${activeTab === "missions" ? "active" : ""}" data-tab="missions">Missions</button>
+        <button type="button" class="cc-tab ${activeTab === "teams" ? "active" : ""}" data-tab="teams">Teams &amp; Gear</button>
+        <button type="button" class="cc-tab ${activeTab === "weather" ? "active" : ""}" data-tab="weather">Impact &amp; Sim</button>
+        <button type="button" class="cc-tab ${activeTab === "ai" ? "active" : ""}" data-tab="ai">HQ Intel (AI)</button>
+        <button type="button" class="cc-tab ${activeTab === "reports" ? "active" : ""}" data-tab="reports">Reports</button>
       </div>
-      <div class="cc-tab-body">${tabBody}</div>
+      <div class="cc-tab-body">${body}</div>
       <div class="modal-actions">
         <button type="button" class="menu-btn primary compact" data-close>Return to World</button>
       </div>
@@ -209,11 +361,58 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
         renderCommandCentre();
       });
     });
+
+    card.querySelectorAll("[data-assign]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mid = btn.dataset.assign;
+        const sel = card.querySelector(`.team-select[data-mission="${mid}"]`);
+        if (sel && sel.value) emergencyActions?.onAssignTeam?.(sel.value, mid);
+      });
+    });
+
+    card.querySelectorAll("[data-release]").forEach((btn) => {
+      btn.addEventListener("click", () => emergencyActions?.onReleaseTeam?.(btn.dataset.release));
+    });
+
+    card.querySelectorAll("[data-aiq]").forEach((chip) => {
+      chip.addEventListener("click", () => askQuestion(chip.dataset.aiq));
+    });
+
+    const aiForm = card.querySelector("#ai-form");
+    if (aiForm) {
+      aiForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const inp = card.querySelector("#ai-input");
+        if (inp && inp.value.trim()) askQuestion(inp.value.trim());
+      });
+    }
+
+    const aiLog = card.querySelector("#ai-log");
+    if (aiLog) aiLog.scrollTop = aiLog.scrollHeight;
+
     bindSimControls();
     bindClose();
   }
 
-  function openBriefing(briefing, simSnapshot = null, initialTab = "briefing") {
+  async function askQuestion(q) {
+    if (aiBusy) return;
+    aiBusy = true;
+    aiChatHistory.push({ role: "user", text: q });
+    renderCommandCentre();
+    try {
+      const res = await emergencyActions?.onAskAI?.(q);
+      if (res) {
+        aiChatHistory.push({ role: "assistant", text: res.answer, source: res.source });
+      }
+    } catch {
+      aiChatHistory.push({ role: "assistant", text: "HQ intelligence is temporarily unavailable.", source: "fallback" });
+    } finally {
+      aiBusy = false;
+      if (isOpen && activeModal === "command" && activeTab === "ai") renderCommandCentre();
+    }
+  }
+
+  function openBriefing(briefing, simSnapshot = null, initialTab = "missions") {
     isOpen = true;
     activeModal = "command";
     lastBriefing = briefing || lastBriefing;
@@ -242,26 +441,20 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     host.classList.remove("hidden");
   }
 
-  function renderRegionalMapSvg(playerX, playerZ, sim) {
-    // Map covers [-145, 145] -> [0, 420]
+  function renderRegionalMapSvg(playerX, playerZ, sim, em) {
     const project = (val) => ((val + 145) / 290) * 420;
-
-    // 6x6 simulation zone grid overlay
     const zonesSvg = (sim?.zones || [])
       .map((z) => {
         const x = project(z.center_x - z.half_size);
         const y = project(z.center_z - z.half_size);
         const w = project(z.center_x + z.half_size) - x;
-        const fill = ZONE_FILL[z.state] || ZONE_FILL.HEALTHY;
-        const stroke = ZONE_STROKE[z.state] || ZONE_STROKE.HEALTHY;
         const originMark = z.is_origin
           ? `<text x="${project(z.center_x)}" y="${project(z.center_z) + 4}" text-anchor="middle" fill="#FEF08A" font-size="12" font-weight="900">★</text>`
           : "";
-        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${w.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="1" />${originMark}`;
+        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${w.toFixed(1)}" fill="${ZONE_FILL[z.state] || ZONE_FILL.HEALTHY}" stroke="${ZONE_STROKE[z.state] || ZONE_STROKE.HEALTHY}" stroke-width="1" />${originMark}`;
       })
       .join("");
 
-    // Winding Everwild Creek + Wooden Bridge
     const creekPts = [];
     for (let z = -135; z <= 145; z += 14) {
       creekPts.push(`${project(getRiverCenterX(z)).toFixed(1)},${project(z).toFixed(1)}`);
@@ -278,39 +471,47 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
       return `<path d="${d}" fill="none" stroke="${isHaz ? "#F43F5E" : "#C8A984"}" stroke-width="${isHaz ? 3.8 : 2.6}" stroke-dasharray="${isHaz ? "5 3" : "6 4"}" opacity="0.88" />`;
     }).join("");
 
+    // Active mission objective pins
+    const missionPins = (em?.missions || [])
+      .filter((m) => m.status === "AVAILABLE" || m.status === "IN_PROGRESS")
+      .map((m) => {
+        const pt = m.status === "IN_PROGRESS" ? m.destination : m.target;
+        const cx = project(pt.x);
+        const cy = project(pt.z);
+        return `<rect x="${cx - 4.5}" y="${cy - 4.5}" width="9" height="9" transform="rotate(45 ${cx} ${cy})" fill="${m.status === "IN_PROGRESS" ? "#2DD4BF" : "#FDE047"}" stroke="#0B1419" stroke-width="1.2" />`;
+      })
+      .join("");
+
     const markers = LOCATIONS_LIST.map((loc) => {
       const cx = project(loc.x);
       const cy = project(loc.z);
       const st = sim?.impact?.location_status?.[loc.id]?.state || "HEALTHY";
       return `
-        <g class="map-loc" data-loc="${loc.id}" style="cursor:pointer;">
+        <g>
           <circle cx="${cx}" cy="${cy}" r="5.5" fill="${loc.color}" stroke="#0B1419" stroke-width="1.5" />
           <text x="${cx}" y="${cy - 10}" text-anchor="middle" fill="#F8FAFC" font-size="10.5" font-weight="700" paint-order="stroke" stroke="#0B1419" stroke-width="3">${loc.name}</text>
           <text x="${cx}" y="${cy + 14}" text-anchor="middle" fill="${st === "BURNING" ? "#FCA5A5" : st === "WARNING" ? "#FDE68A" : "#CBD5E1"}" font-size="8.5" font-weight="700">${st}</text>
-        </g>
-      `;
+        </g>`;
     }).join("");
 
     const windDeg = sim?.weather?.wind_direction_deg ?? 65;
     const windText = sim?.weather ? `${sim.weather.wind_cardinal} ${sim.weather.wind_speed_kmh} km/h` : "W —";
-
     const px = project(playerX);
     const pz = project(playerZ);
 
     return `
-      <svg viewBox="0 0 420 420" class="reserve-map-svg" aria-label="Everwild Reserve Wildfire Map">
+      <svg viewBox="0 0 420 420" class="reserve-map-svg" aria-label="Everwild Reserve Map">
         <rect width="420" height="420" rx="12" fill="#0F1F24" />
         ${zonesSvg}
         ${riverSvg}
         ${bridgeSvg}
         ${roadPaths}
+        ${missionPins}
         ${markers}
-        <!-- Live player marker -->
         <g>
           <circle cx="${px}" cy="${pz}" r="8.5" fill="#F59E0B" fill-opacity="0.3" />
           <circle cx="${px}" cy="${pz}" r="4.2" fill="#FEF3C7" stroke="#F59E0B" stroke-width="2" />
         </g>
-        <!-- Wind Direction Compass -->
         <g transform="translate(382, 42)">
           <circle r="24" fill="rgba(11,20,25,0.82)" stroke="rgba(45,212,191,0.5)" stroke-width="1.2" />
           <g transform="rotate(${windDeg})">
@@ -323,33 +524,30 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
   }
 
   function renderRegionalMap() {
-    const sim = lastSim;
-    const imp = sim?.impact;
     card.className = "modal-card map-card";
     card.innerHTML = `
-      ${renderHeader("EVERWILD RESERVE · LIVE SIMULATION MAP", "Regional Fire & Terrain Map")}
+      ${renderHeader("EVERWILD RESERVE · LIVE OPERATIONS MAP", "Regional Fire & Mission Map")}
       <div class="map-layout">
         <div class="map-svg-wrap">
-          ${renderRegionalMapSvg(lastPlayerPos.x, lastPlayerPos.z, sim)}
+          ${renderRegionalMapSvg(lastPlayerPos.x, lastPlayerPos.z, lastSim, lastEmergency)}
         </div>
-        <div class="map-legend" id="map-loc-detail">
-          <p class="legend-eyebrow">ZONE STATES</p>
+        <div class="map-legend">
+          <p class="legend-eyebrow">MAP LEGEND</p>
           <div class="legend-swatches">
             <span><i style="background:#34D399;"></i>Healthy</span>
             <span><i style="background:#F59E0B;"></i>Warning</span>
             <span><i style="background:#EF4444;"></i>Burning</span>
             <span><i style="background:#44403C;"></i>Burned</span>
-            <span><i style="background:#F43F5E;"></i>Hazardous Trail</span>
-            <span>&#9733; Origin</span>
+            <span><i style="background:#FDE047;"></i>Mission Target</span>
+            <span><i style="background:#2DD4BF;"></i>Safe Drop-Off</span>
           </div>
-          ${imp ? `<p class="legend-coords" style="margin:6px 0 10px;">Affected: <strong>${imp.affected_area_ha} ha</strong> &middot; Condition: <strong>${imp.forest_condition_pct}%</strong> &middot; ${sim.sim_time}</p>` : ""}
           ${LOCATIONS_LIST.map(
             (loc) => `
-              <div class="legend-row">
+              <div class="legend-row" style="margin-top:8px;">
                 <span class="legend-dot" style="background:${loc.color};"></span>
                 <div>
                   <strong>${loc.name}</strong>
-                  <div class="legend-coords">(${loc.x}, ${loc.z}) &middot; ${sim?.impact?.location_status?.[loc.id]?.state || loc.status}</div>
+                  <div class="legend-coords">(${loc.x}, ${loc.z}) &middot; ${lastSim?.impact?.location_status?.[loc.id]?.state || loc.status}</div>
                 </div>
               </div>`
           ).join("")}
@@ -357,7 +555,7 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
             <span>Coordinator:</span>
             <strong>(${lastPlayerPos.x.toFixed(1)}, ${lastPlayerPos.z.toFixed(1)})</strong>
           </div>
-          ${renderSimControlsBar(sim)}
+          ${renderSimControlsBar(lastSim)}
         </div>
       </div>
       <div class="modal-actions">
@@ -377,8 +575,56 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     host.classList.remove("hidden");
   }
 
+  function openEndingReport(report) {
+    isOpen = true;
+    activeModal = "ending";
+    const scoresHtml = Object.entries(report.scores || {})
+      .map(
+        ([k, v]) => `
+        <div class="cc-stat">
+          <span>${INDICATOR_LABELS[k] || k}</span>
+          <strong>${v}/100</strong>
+          <div class="mini-bar"><i style="width:${v}%;background:${v >= 70 ? "#34D399" : v >= 45 ? "#F59E0B" : "#F43F5E"};"></i></div>
+        </div>`
+      )
+      .join("");
+    const doneHtml = (report.missions_completed || []).map((m) => `<li><strong>${m.title}</strong> — ${m.summary}</li>`).join("") || "<li>None completed</li>";
+    const incHtml = (report.missions_incomplete || []).map((m) => `<li>${m.title} (${m.status})</li>`).join("") || "<li>All completed!</li>";
+    const env = report.environmental_consequences || {};
+
+    card.className = `modal-card ending-modal tone-${report.tone || "mixed"}`;
+    card.innerHTML = `
+      ${renderHeader("END-OF-GAME REPORT · EVERWILD RESERVE", report.ending_title)}
+      <p class="modal-body" style="font-size:0.96rem;">${report.narrative}</p>
+      <div class="cc-grid">${scoresHtml}</div>
+      <div class="cc-loc-grid" style="margin-top:12px;">
+        <div class="briefing-box"><h3>Missions Completed (${report.missions_completed.length})</h3><ul>${doneHtml}</ul></div>
+        <div class="briefing-box"><h3>Incomplete / Failed (${report.missions_incomplete.length})</h3><ul>${incHtml}</ul></div>
+      </div>
+      <p class="modal-footnote" style="margin-top:12px;">
+        Environmental Impact: ${env.affected_area_ha}/${env.total_area_ha} ha affected &middot; Forest health ${env.forest_condition_pct}% &middot; Evacuated ${env.evacuated_residents}/24 &middot; Wildlife protected ${env.protected_wildlife}/12 &middot; Overall Avg: <strong>${report.average_score}/100</strong>
+      </p>
+      <div class="modal-actions">
+        <button type="button" class="menu-btn primary compact" id="btn-restart-ending">Start New Operation</button>
+      </div>
+    `;
+    card.querySelector("#btn-restart-ending").addEventListener("click", () => {
+      close();
+      onRestartAll?.();
+    });
+    host.classList.remove("hidden");
+  }
+
   function refreshSimulation(simSnapshot) {
     lastSim = simSnapshot;
+    if (!isOpen) return;
+    if (activeModal === "command") renderCommandCentre();
+    else if (activeModal === "map") renderRegionalMap();
+  }
+
+  function refreshEmergency(emSnapshot, consSnapshot) {
+    lastEmergency = emSnapshot;
+    lastConsequences = consSnapshot;
     if (!isOpen) return;
     if (activeModal === "command") renderCommandCentre();
     else if (activeModal === "map") renderRegionalMap();
@@ -394,22 +640,11 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     card.innerHTML = `
       ${renderHeader("PREFERENCES", "Settings")}
       <div class="settings-form">
-        <label class="setting-row">
-          <span>Graphics Quality</span>
-          <select id="set-quality">${qualityOpts}</select>
-        </label>
-        <label class="setting-row">
-          <span>Mouse Sensitivity (<strong id="sens-val">${settings.sensitivity.toFixed(1)}</strong>)</span>
-          <input id="set-sens" type="range" min="0.4" max="2.2" step="0.1" value="${settings.sensitivity}" />
-        </label>
-        <label class="setting-row checkbox-row">
-          <span>Invert Vertical Camera Look</span>
-          <input id="set-invert" type="checkbox" ${settings.invertY ? "checked" : ""} />
-        </label>
+        <label class="setting-row"><span>Graphics Quality</span><select id="set-quality">${qualityOpts}</select></label>
+        <label class="setting-row"><span>Mouse Sensitivity (<strong id="sens-val">${settings.sensitivity.toFixed(1)}</strong>)</span><input id="set-sens" type="range" min="0.4" max="2.2" step="0.1" value="${settings.sensitivity}" /></label>
+        <label class="setting-row checkbox-row"><span>Invert Vertical Camera Look</span><input id="set-invert" type="checkbox" ${settings.invertY ? "checked" : ""} /></label>
       </div>
-      <div class="modal-actions">
-        <button type="button" class="menu-btn primary compact" data-close>Save &amp; Close</button>
-      </div>
+      <div class="modal-actions"><button type="button" class="menu-btn primary compact" data-close>Save &amp; Close</button></div>
     `;
     card.querySelector("#set-quality").addEventListener("change", (e) => onSettingsChange({ quality: e.target.value }));
     card.querySelector("#set-sens").addEventListener("input", (e) => {
@@ -428,20 +663,8 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     card.className = "modal-card compact-card";
     card.innerHTML = `
       ${renderHeader("PROJECT FOUNDATION", "Credits")}
-      <p class="modal-body">
-        <strong>The Last Canopy</strong> — Phase 3: Wildfire &amp; Emergency Simulation<br/>
-        An educational third-person 3D disaster-management adventure built around Everwild Reserve.
-      </p>
-      <div class="briefing-box">
-        <ul>
-          <li>3D Engine: Three.js (ES Modules) + Vite</li>
-          <li>Backend &amp; Simulation: Python FastAPI, Pydantic (deterministic zone model)</li>
-          <li>Instanced vegetation, fire &amp; smoke optimized for integrated graphics</li>
-        </ul>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="menu-btn primary compact" data-close>Back</button>
-      </div>
+      <p class="modal-body"><strong>The Last Canopy</strong> — Phases 1–5 Complete<br/>Third-person 3D wildfire rescue, emergency management, AI intelligence &amp; consequence adventure.</p>
+      <div class="modal-actions"><button type="button" class="menu-btn primary compact" data-close>Back</button></div>
     `;
     bindClose();
     host.classList.remove("hidden");
@@ -454,7 +677,7 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     card.innerHTML = `
       ${renderHeader("EVERWILD RESERVE", "Paused")}
       <div class="pause-actions">
-        <button type="button" class="menu-btn primary compact" data-p="resume">Resume Exploration</button>
+        <button type="button" class="menu-btn primary compact" data-p="resume">Resume Operation</button>
         <button type="button" class="menu-btn compact" data-p="map">Regional Fire Map [M]</button>
         <button type="button" class="menu-btn compact" data-p="briefing">Command Centre [B]</button>
         <button type="button" class="menu-btn compact" data-p="settings">Settings</button>
@@ -476,12 +699,8 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     card.className = "modal-card compact-card";
     card.innerHTML = `
       ${renderHeader("SESSION", "Exit The Last Canopy")}
-      <p class="modal-body">
-        Your latest patrol coordinates are saved locally — you may safely close this tab anytime.
-      </p>
-      <div class="modal-actions">
-        <button type="button" class="menu-btn primary compact" data-close>Return to Menu</button>
-      </div>
+      <p class="modal-body">Your latest patrol coordinates are saved locally — you may safely close this tab anytime.</p>
+      <div class="modal-actions"><button type="button" class="menu-btn primary compact" data-close>Return to Menu</button></div>
     `;
     bindClose();
     host.classList.remove("hidden");
@@ -492,10 +711,12 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny, simActi
     isOpen: () => isOpen,
     close,
     refreshSimulation,
+    refreshEmergency,
     openBriefing,
     openReports,
     openStationInfo,
     openRegionalMap,
+    openEndingReport,
     openSettings,
     openCredits,
     openPause,

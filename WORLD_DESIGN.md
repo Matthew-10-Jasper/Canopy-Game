@@ -62,3 +62,15 @@ Target: **Intel Pentium Gold · 8 GB RAM · Integrated Graphics**
   - `GET /api/simulation/weather` — current weather telemetry
   - `GET /api/simulation/reports` — scripted emergency report log
   - `GET /api/simulation/impact` — area, habitat, infrastructure, and sector impact stats
+
+## Phase 4 & Phase 5 Mission Coordinates & Systems
+| Mission ID | Pickup `(x, z)` | Safe Destination `(x, z)` |
+|------------|-----------------|---------------------------|
+| `missing_hikers` | `(-74.0, 48.0)` Greenwood Trail | `(14.5, 11.5)` HQ Helipad |
+| `injured_ranger` | `(-10.0, -68.0)` Highland Slope | `(84.5, 39.5)` Pinewood Clinic |
+| `village_evacuation` | `(76.0, 27.0)` Community Hall | `(0.0, 12.0)` HQ Safe Zone |
+| `wildlife_protection` | `(-58.0, 28.0)` Everwild Creek | `(18.0, -56.0)` Northern Alpine Sanctuary |
+| `supply_delivery` | `(-11.0, -8.6)` HQ Supply Crates | `(84.5, 39.5)` Pinewood Clinic |
+
+- **Consequence Indicators:** `Human Safety`, `Wildlife Protection`, `Forest Conservation`, `Team Readiness`, `Emergency Resources`, `Community Confidence` (`0–100`).
+- **Endings (deterministic):** `THE FOREST LIVES`, `A COSTLY VICTORY`, `THE BURNING LEGACY`.
