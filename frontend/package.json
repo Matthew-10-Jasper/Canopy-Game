@@ -1,0 +1,18 @@
+{
+  "name": "the-last-canopy-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "node --check src/main.js && node --check src/world/config.js && node --check src/world/terrain.js && node --check src/world/buildings.js && node --check src/world/foliage.js && node --check src/entities/player.js && node --check src/systems/controller.js && node --check src/systems/interactions.js && node --check src/systems/storage.js && node --check src/ui/menu.js && node --check src/ui/cinematic.js && node --check src/ui/overlays.js"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}

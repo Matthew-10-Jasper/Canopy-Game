@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Last Canopy — Everwild Reserve</title>
+</head>
+<body>
+  <canvas id="game-canvas" aria-label="The Last Canopy 3D World"></canvas>
+
+  <!-- Minimalist In-Game HUD -->
+  <div id="game-hud" class="game-hud hidden">
+    <div class="hud-top-left">
+      <div class="hud-sector-card">
+        <span class="sector-dot" id="hud-sector-dot"></span>
+        <div>
+          <div id="hud-sector-name" class="sector-name">Ranger Headquarters</div>
+          <div id="hud-coords" class="sector-coords">X 0.0 &middot; Z 13.5 &middot; 2.2m</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <button id="hud-btn-map" class="hud-chip-btn" type="button">Map [M]</button>
+      <button id="hud-btn-briefing" class="hud-chip-btn" type="button">Briefing [B]</button>
+      <button id="hud-btn-menu" class="hud-chip-btn" type="button">Menu [Esc]</button>
+    </div>
+
+    <div id="hud-interact-prompt" class="hud-interact-prompt hidden">
+      <span class="key-cap">E</span>
+      <span id="hud-interact-text">Interact</span>
+    </div>
+
+    <div class="hud-controls-bar">
+      <span><kbd>WASD</kbd> Move</span>
+      <span><kbd>Shift</kbd> Sprint</span>
+      <span><kbd>Drag Mouse</kbd> Camera</span>
+      <span><kbd>Scroll</kbd> Zoom</span>
+      <span><kbd>E</kbd> Interact</span>
+    </div>
+  </div>
+
+  <!-- UI layer mounted by main.js -->
+  <div id="ui-root"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
