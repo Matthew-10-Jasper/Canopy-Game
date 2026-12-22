@@ -1,20 +1,22 @@
 # THE LAST CANOPY — Six-Phase Development Plan
 
-## Phase 1: Foundation & Exploration (CURRENT — COMPLETE AFTER TESTING)
+## Phase 1: Foundation & Exploration (COMPLETE)
 - Project structure (Vite + Three.js ES modules + FastAPI backend).
 - Git initialization, documentation (`GAME_DESIGN.md`, `WORLD_DESIGN.md`, `DEVELOPMENT_PLAN.md`, `README.md`).
 - Cinematic main menu (`New Game`, `Continue`, `Settings`, `Credits`, `Exit`).
 - Skippable opening cinematic camera flyover.
-- Healthy Everwild Reserve 3D world with all 4 coordinate-mapped locations.
 - Stylised third-person Wildfire Emergency Response Coordinator character.
-- `WASD` movement, `Shift` sprint, smooth mouse camera rotation, ground detection & collisions.
 - `E`-key Ranger HQ interactions, initial briefing modal (backed by FastAPI), interactive Regional Map.
-- Automated backend tests & JS syntax checks.
 
-## Phase 2: Reserve Immersion & Command Systems (NOT STARTED)
-- Expand HQ command cabin interior, climbable lookout tower camera view.
-- Time-of-day lighting progression, ambient forest soundscape, wildlife silhouettes.
-- Detailed weather telemetry (wind vector, humidity, canopy dryness) via FastAPI.
+## Phase 2: Cinematic 3D Forest Environment (CURRENT — COMPLETE)
+- Upgraded terrain with meaningful valleys, hills, winding **Everwild Creek**, sandy banks, and distant snow-capped mountain ring.
+- Arched **wooden footbridge** connecting Ranger HQ to Greenwood Forest with walkable deck height.
+- Expanded **Ranger Headquarters** (Command Cabin + `EVERWILD HQ` sign, Equipment Garage, Parking Area with Ranger Truck, Helipad, Lookout Tower, stepping-stone pathways).
+- Expanded **Greenwood Forest** (5 vegetation varieties via `InstancedMesh`, loop trail, Wildlife Observation Point).
+- Expanded **Pinewood Village** (6 timber houses, Community Hall, Clinic with medical cross emblem, 6 streetlights, notice board).
+- Expanded **Highland Ridge** (Summit Fire Lookout Tower, Scenic Viewpoint Terrace, wind anemometer mast).
+- Animated flowing water, wind-swaying canopies/grass, soaring birds, clouds, and dust motes.
+- Player jump (`Space`) with gravity/coyote time, **camera collision ray-stepping**, pause menu (`Esc`), and **Location Discovery Banner**.
 
 ## Phase 3: Wildfire Simulation Engine (NOT STARTED)
 - Grid/sector wildfire ignition & wind-driven spread simulation.

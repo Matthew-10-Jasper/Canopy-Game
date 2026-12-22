@@ -1,35 +1,69 @@
 import * as THREE from "three";
 import { WORLD_BOUNDS } from "../world/config.js";
-import { getTerrainHeight } from "../world/terrain.js";
+import { getTerrainHeight, getWalkableHeight } from "../world/terrain.js";
 
 const PLAYER_RADIUS = 0.62;
-const WALK_SPEED = 7.6;
-const SPRINT_SPEED = 12.8;
+const WALK_SPEED = 7.8;
+const SPRINT_SPEED = 13.2;
+const JUMP_VELOCITY = 9.4;
+const GRAVITY = 24.0;
+const COYOTE_TIME = 0.12;
 
 /**
- * Third-person WASD movement + smooth mouse camera orbit + terrain height & collision resolver.
- * Supports BOTH click-drag orbit AND optional pointer-lock camera rotation for smooth laptop/trackpad play.
+ * Check if a camera test point lies inside any solid building collider (with margin).
+ */
+function hitsBuildingCollider(x, z, colliders, margin = 0.55) {
+  for (const col of colliders) {
+    if (col.type === "box") {
+      if (
+        x >= col.minX - margin &&
+        x <= col.maxX + margin &&
+        z >= col.minZ - margin &&
+        z <= col.maxZ + margin
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Phase 2 Third-person Controller:
+ *  - WASD / Arrows movement relative to camera
+ *  - Shift sprint
+ *  - Space jump with gravity, ground detection & coyote time
+ *  - Walkable bridge deck support over Everwild Creek
+ *  - Mouse drag / pointer-lock orbit + scroll zoom
+ *  - Building & tree collision + CAMERA collision ray-stepping (prevents clipping!)
  */
 export function createPlayerController({ player, camera, domElement, colliders, settings }) {
   const keys = new Set();
   let enabled = false;
 
-  let yaw = 0; // camera orbit angle around player (0 = looking north / -Z)
+  let yaw = 0;
   let pitch = 0.34;
-  let distance = 9.5;
+  let distance = 9.6;
   let isDragging = false;
   let lastMouseX = 0;
   let lastMouseY = 0;
   let currentSpeed = 0;
 
+  let velY = 0;
+  let grounded = true;
+  let coyoteTimer = 0;
+
   const targetCamPos = new THREE.Vector3();
   const lookAtPos = new THREE.Vector3();
 
   function setSpawn(x, z, facingYaw = Math.PI) {
-    const y = getTerrainHeight(x, z);
+    const y = getWalkableHeight(x, z);
     player.mesh.position.set(x, y, z);
     player.mesh.rotation.y = facingYaw;
     yaw = facingYaw + Math.PI;
+    velY = 0;
+    grounded = true;
+    coyoteTimer = 0;
     currentSpeed = 0;
   }
 
@@ -72,7 +106,38 @@ export function createPlayerController({ player, camera, domElement, colliders, 
     }
   }
 
+  /**
+   * Pull camera inward if a building wall or steep hillside sits between focus and camera.
+   */
+  function computeSafeCameraPos(focusX, focusY, focusZ, desiredX, desiredY, desiredZ) {
+    const steps = 8;
+    let safeDistRatio = 1.0;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const tx = focusX + (desiredX - focusX) * t;
+      const tz = focusZ + (desiredZ - focusZ) * t;
+      const ty = focusY + (desiredY - focusY) * t;
+      if (ty < focusY + 3.8 && hitsBuildingCollider(tx, tz, colliders, 0.45)) {
+        safeDistRatio = Math.max(0.28, (i - 0.8) / steps);
+        break;
+      }
+    }
+    const cx = focusX + (desiredX - focusX) * safeDistRatio;
+    const cz = focusZ + (desiredZ - focusZ) * safeDistRatio;
+    const terrainAtCam = getTerrainHeight(cx, cz);
+    const cy = Math.max(terrainAtCam + 1.45, focusY + (desiredY - focusY) * safeDistRatio);
+    return { x: cx, y: cy, z: cz };
+  }
+
   function onKeyDown(e) {
+    if (e.code === "Space" && enabled) {
+      e.preventDefault();
+      if (grounded || coyoteTimer > 0) {
+        velY = JUMP_VELOCITY;
+        grounded = false;
+        coyoteTimer = 0;
+      }
+    }
     keys.add(e.code);
   }
   function onKeyUp(e) {
@@ -96,7 +161,7 @@ export function createPlayerController({ player, camera, domElement, colliders, 
 
     if (document.pointerLockElement === domElement) {
       yaw -= e.movementX * sens;
-      pitch = Math.max(0.12, Math.min(1.05, pitch + e.movementY * sens * invert));
+      pitch = Math.max(0.12, Math.min(1.08, pitch + e.movementY * sens * invert));
       return;
     }
     if (!isDragging) return;
@@ -105,11 +170,11 @@ export function createPlayerController({ player, camera, domElement, colliders, 
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
     yaw -= dx * sens;
-    pitch = Math.max(0.12, Math.min(1.05, pitch + dy * sens * invert));
+    pitch = Math.max(0.12, Math.min(1.08, pitch + dy * sens * invert));
   }
   function onWheel(e) {
     if (!enabled) return;
-    distance = Math.max(5.5, Math.min(16, distance + e.deltaY * 0.006));
+    distance = Math.max(5.2, Math.min(16.5, distance + e.deltaY * 0.006));
   }
   function onContextMenu(e) {
     if (enabled) e.preventDefault();
@@ -141,8 +206,6 @@ export function createPlayerController({ player, camera, domElement, colliders, 
       if (mag > 0) {
         forwardInput /= mag;
         rightInput /= mag;
-
-        // Forward vector away from camera toward player view direction
         const sinY = Math.sin(yaw);
         const cosY = Math.cos(yaw);
         const moveX = -sinY * forwardInput + cosY * rightInput;
@@ -152,14 +215,13 @@ export function createPlayerController({ player, camera, domElement, colliders, 
         pos.z += moveZ * maxSpeed * dt;
         resolveCollisions(pos);
 
-        // Smoothly rotate player toward travel direction
         const targetRot = Math.atan2(moveX, moveZ);
         let diff = targetRot - player.mesh.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         player.mesh.rotation.y += diff * Math.min(1, dt * 11);
 
-        currentSpeed = sprinting ? 1.3 : 0.88;
+        currentSpeed = sprinting ? 1.32 : 0.9;
       } else {
         currentSpeed *= 0.78;
       }
@@ -167,23 +229,44 @@ export function createPlayerController({ player, camera, domElement, colliders, 
       currentSpeed = 0;
     }
 
-    // Snap smoothly to terrain height
-    const groundY = getTerrainHeight(pos.x, pos.z);
-    pos.y = THREE.MathUtils.lerp(pos.y, groundY, Math.min(1, dt * 16));
+    // Vertical physics: Jump + Gravity + Walkable Bridge / Terrain snapping
+    const groundY = getWalkableHeight(pos.x, pos.z);
+    if (grounded) {
+      if (pos.y > groundY + 0.38) {
+        grounded = false;
+        coyoteTimer = COYOTE_TIME;
+      } else {
+        pos.y = THREE.MathUtils.lerp(pos.y, groundY, Math.min(1, dt * 18));
+        velY = 0;
+      }
+    } else {
+      coyoteTimer = Math.max(0, coyoteTimer - dt);
+      velY -= GRAVITY * dt;
+      pos.y += velY * dt;
+      if (pos.y <= groundY) {
+        pos.y = groundY;
+        velY = 0;
+        grounded = true;
+      }
+    }
 
-    player.updateAnimation(dt, currentSpeed, elapsed);
+    player.updateAnimation(dt, currentSpeed, elapsed, grounded);
 
     if (enabled) {
       const horizDist = Math.cos(pitch) * distance;
-      const vertDist = Math.sin(pitch) * distance + 1.8;
+      const vertDist = Math.sin(pitch) * distance + 1.85;
+      const focusX = pos.x;
+      const focusY = pos.y + 1.85;
+      const focusZ = pos.z;
+
       const desiredX = pos.x + Math.sin(yaw) * horizDist;
       const desiredZ = pos.z + Math.cos(yaw) * horizDist;
-      const camGround = getTerrainHeight(desiredX, desiredZ);
-      const desiredY = Math.max(camGround + 1.4, pos.y + vertDist);
+      const desiredY = pos.y + vertDist;
 
-      targetCamPos.set(desiredX, desiredY, desiredZ);
-      camera.position.lerp(targetCamPos, Math.min(1, dt * 9));
-      lookAtPos.set(pos.x, pos.y + 1.85, pos.z);
+      const safe = computeSafeCameraPos(focusX, focusY, focusZ, desiredX, desiredY, desiredZ);
+      targetCamPos.set(safe.x, safe.y, safe.z);
+      camera.position.lerp(targetCamPos, Math.min(1, dt * 10));
+      lookAtPos.set(focusX, focusY, focusZ);
       camera.lookAt(lookAtPos);
     }
   }
@@ -199,6 +282,7 @@ export function createPlayerController({ player, camera, domElement, colliders, 
         }
       }
     },
+    isGrounded: () => grounded,
     setSpawn,
     update,
     dispose() {

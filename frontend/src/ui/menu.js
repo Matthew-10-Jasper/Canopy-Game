@@ -10,7 +10,7 @@ export function createMainMenu({ onNewGame, onContinue, onSettings, onCredits, o
   el.innerHTML = `
     <div class="menu-backdrop-grad"></div>
     <div class="menu-panel">
-      <p class="menu-eyebrow">EVERWILD RESERVE &middot; PHASE I</p>
+      <p class="menu-eyebrow">EVERWILD RESERVE &middot; PHASE II</p>
       <h1 class="menu-title">THE LAST<br/>CANOPY</h1>
       <p class="menu-tagline">Wildfire Emergency Response &middot; Coordinator Foundation</p>
 
@@ -46,9 +46,9 @@ export function createMainMenu({ onNewGame, onContinue, onSettings, onCredits, o
       continueBtn.disabled = !enabled;
       continueBtn.title = enabled ? "Resume your saved position in Everwild Reserve" : "No saved patrol yet — start a New Game";
     },
-    setBackendStatus(ok, detail) {
+    setBackendStatus(ok, detail, phase = 2) {
       backendBadge.className = `status-pill ${ok ? "online" : "offline"}`;
-      backendBadge.textContent = ok ? `API Online · Phase 1` : detail || "API Offline (Local Mode)";
+      backendBadge.textContent = ok ? `API Online · Phase ${phase}` : detail || "API Offline (Local Mode)";
     },
   };
 }

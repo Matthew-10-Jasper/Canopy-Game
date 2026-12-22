@@ -1,4 +1,5 @@
-import { LOCATIONS_LIST, QUALITY_PRESETS, ROADS } from "../world/config.js";
+import { LOCATIONS_LIST, QUALITY_PRESETS, RIVER_BRIDGE, ROADS } from "../world/config.js";
+import { getRiverCenterX } from "../world/terrain.js";
 
 /**
  * Reusable in-game modal system:
@@ -88,6 +89,14 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny }) {
     // Project world [-145, 145] -> SVG [0, 420]
     const project = (val) => ((val + 145) / 290) * 420;
 
+    // Winding Everwild Creek SVG polyline
+    const creekPts = [];
+    for (let z = -135; z <= 145; z += 14) {
+      creekPts.push(`${project(getRiverCenterX(z)).toFixed(1)},${project(z).toFixed(1)}`);
+    }
+    const riverSvg = `<polyline points="${creekPts.join(" ")}" fill="none" stroke="#38BDF8" stroke-width="6.5" stroke-linecap="round" opacity="0.58" />`;
+    const bridgeSvg = `<rect x="${project(RIVER_BRIDGE.x) - 6}" y="${project(RIVER_BRIDGE.z) - 3}" width="12" height="6" rx="1" fill="#D9B382" transform="rotate(32 ${project(RIVER_BRIDGE.x)} ${project(RIVER_BRIDGE.z)})" />`;
+
     const roadPaths = ROADS.map((road) => {
       const d = road.points
         .map(([x, z], i) => `${i === 0 ? "M" : "L"} ${project(x).toFixed(1)} ${project(z).toFixed(1)}`)
@@ -122,6 +131,9 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny }) {
             <ellipse cx="210" cy="82" rx="52" ry="30" fill="#465760" fill-opacity="0.48" stroke="#6E828C" stroke-width="1" />
             <circle cx="111" cy="271" r="68" fill="#1F4A39" fill-opacity="0.42" stroke="#2D6A52" stroke-width="1" />
             <circle cx="320" cy="265" r="46" fill="#2B3E52" fill-opacity="0.32" stroke="#476484" stroke-width="1" />
+            <!-- Everwild Creek river + wooden bridge -->
+            ${riverSvg}
+            ${bridgeSvg}
             <!-- Trails & roads -->
             ${roadPaths}
             <!-- Reserve locations -->
@@ -246,6 +258,28 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny }) {
     host.classList.remove("hidden");
   }
 
+  function openPause({ onResume, onMap, onBriefing, onSettings, onMainMenu }) {
+    isOpen = true;
+    card.className = "modal-card compact-card";
+    card.innerHTML = `
+      ${renderHeader("EVERWILD RESERVE", "Paused")}
+      <div class="pause-actions">
+        <button type="button" class="menu-btn primary compact" data-p="resume">Resume Exploration</button>
+        <button type="button" class="menu-btn compact" data-p="map">Regional Map [M]</button>
+        <button type="button" class="menu-btn compact" data-p="briefing">Coordinator Briefing [B]</button>
+        <button type="button" class="menu-btn compact" data-p="settings">Settings</button>
+        <button type="button" class="menu-btn subtle compact" data-p="menu">Return to Main Menu</button>
+      </div>
+    `;
+    card.querySelector('[data-p="resume"]').addEventListener("click", () => { close(); onResume?.(); });
+    card.querySelector('[data-p="map"]').addEventListener("click", onMap);
+    card.querySelector('[data-p="briefing"]').addEventListener("click", onBriefing);
+    card.querySelector('[data-p="settings"]').addEventListener("click", onSettings);
+    card.querySelector('[data-p="menu"]').addEventListener("click", () => { close(); onMainMenu?.(); });
+    bindClose();
+    host.classList.remove("hidden");
+  }
+
   function openExit() {
     isOpen = true;
     card.className = "modal-card compact-card";
@@ -271,6 +305,7 @@ export function createOverlays({ settings, onSettingsChange, onCloseAny }) {
     openRegionalMap,
     openSettings,
     openCredits,
+    openPause,
     openExit,
   };
 }

@@ -104,7 +104,16 @@ export function createPlayerCharacter() {
 
   let walkPhase = 0;
 
-  function updateAnimation(dt, speedNorm, elapsed) {
+  function updateAnimation(dt, speedNorm, elapsed, isGrounded = true) {
+    if (!isGrounded) {
+      // Crisp airborne jump pose
+      leftLeg.rotation.x = 0.42;
+      rightLeg.rotation.x = -0.32;
+      leftArm.rotation.x = -0.5;
+      rightArm.rotation.x = -0.35;
+      bodyPivot.position.y = 0.05;
+      return;
+    }
     if (speedNorm > 0.05) {
       walkPhase += dt * (7.5 + speedNorm * 4.5);
       const swing = Math.sin(walkPhase) * 0.55 * Math.min(1, speedNorm);

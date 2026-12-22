@@ -427,6 +427,53 @@ html, body {
 .setting-row input[type="range"] { accent-color: var(--amber); }
 .checkbox-row input { width: 18px; height: 18px; accent-color: var(--amber); }
 
+/* ---------- Location Discovery Banner ---------- */
+.discovery-banner {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  z-index: 22;
+  text-align: center;
+  padding: 12px 32px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(11, 20, 25, 0.84) 0%, rgba(11, 20, 25, 0.62) 100%);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(248, 250, 252, 0.16);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.discovery-banner.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.disc-eyebrow {
+  margin: 0 0 2px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  color: #CBD5E1;
+}
+.disc-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  letter-spacing: 0.12em;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
+}
+.disc-sub {
+  margin: 2px 0 0;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 @media (max-width: 760px) {
   .menu-overlay { padding: 28px 24px 20px; }
   .map-layout { grid-template-columns: 1fr; }

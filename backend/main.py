@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(
     title="The Last Canopy API",
-    version="0.1.0-phase1",
-    description="Phase 1 foundation API for Everwild Reserve.",
+    version="0.2.0-phase2",
+    description="Phase 2 connected Everwild Reserve API.",
 )
 
 app.add_middleware(
@@ -76,24 +76,23 @@ WORLD_LOCATIONS: list[dict[str, Any]] = [
 ]
 
 INITIAL_BRIEFING: dict[str, Any] = {
-    "phase": 1,
-    "code": "EW-BRIEF-001",
-    "title": "Everwild Reserve — Morning Readiness Briefing",
+    "phase": 2,
+    "code": "EW-BRIEF-002",
+    "title": "Everwild Reserve — Connected Sector Briefing",
     "date_label": "Day 1 · 16:15 Local Time",
     "sender": "Regional Forestry Directorate",
     "summary": (
-        "Welcome to Everwild Reserve, Coordinator. Skies are clear, canopy humidity is stable, "
-        "and all four reserve sectors report nominal baseline conditions. "
-        "Use today's patrol window to orient yourself around Ranger Headquarters, confirm road "
-        "connections to Greenwood Forest and Pinewood Village, and verify visibility toward Highland Ridge."
+        "Welcome to Everwild Reserve, Coordinator. Skies are clear, Everwild Creek runs steady, "
+        "and all four connected sectors — Ranger Headquarters, Greenwood Forest, Pinewood Village, "
+        "and Highland Ridge — report healthy baseline conditions."
     ),
     "objectives": [
-        "Familiarize yourself with Ranger Headquarters and its interactive stations.",
-        "Inspect the Regional Map Kiosk to confirm all four sector coordinates.",
-        "Verify baseline communications at the Radio Mast and Fire Lookout Tower base.",
-        "Explore the surrounding trails toward Greenwood Forest, Pinewood Village, and Highland Ridge.",
+        "Inspect Ranger Headquarters (Command Cabin, Equipment Garage, Parking Lot, Helipad & Lookout Tower).",
+        "Cross the wooden footbridge over Everwild Creek to explore Greenwood Forest and its Wildlife Point.",
+        "Follow the gravel road to Pinewood Village (Community Hall, Clinic & Streetlights).",
+        "Ascend the northern trail to the Highland Ridge Lookout Tower and Scenic Viewpoint.",
     ],
-    "note": "Phase 1 foundation state: active wildfire incidents and dispatch systems are scheduled for later phases.",
+    "note": "Phase 2 healthy world state: active wildfire simulation and firefighting begin in later phases.",
 }
 
 
@@ -114,7 +113,7 @@ def health_check() -> dict[str, Any]:
         "status": "ok",
         "game": "The Last Canopy",
         "reserve": "Everwild Reserve",
-        "phase": 1,
+        "phase": 2,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -125,6 +124,7 @@ def get_world_layout() -> dict[str, Any]:
     return {
         "reserve": "Everwild Reserve",
         "bounds": {"min_x": -150, "max_x": 150, "min_z": -150, "max_z": 150},
+        "river": {"name": "Everwild Creek", "bridge": {"x": -36.5, "z": 24.5}},
         "locations": WORLD_LOCATIONS,
     }
 

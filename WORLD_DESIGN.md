@@ -14,10 +14,14 @@ Playable reserve extent: **`x ∈ [-150, +150]`**, **`z ∈ [-150, +150]`** (`30
 
 | Location | World Center `(x, z)` | Elevation `y` | Role & Landmarks |
 |----------|----------------------|---------------|------------------|
-| **Ranger Headquarters** | `(0, 0)` | `~2.2 m` (flat plateau) | Command Cabin, Fire Lookout Tower, Helipad (`H`), Equipment Rack, Radio Mast, Regional Map Kiosk, Field Briefing Table |
-| **Greenwood Forest** | `(-68, 42)` | `2.0 – 9.0 m` | Dense healthy pine canopy basin, mossy granite boulders, winding dirt trail from HQ, forest clearing |
-| **Pinewood Village** | `(76, 38)` | `1.8 – 6.5 m` | Six stylised timber cabins, central village green, wooden signpost, gravel access road from HQ |
-| **Highland Ridge** | `(0, -88)` | `18.0 – 28.0 m` | Elevated granite ridge overlooking the entire reserve, switchback trail north from HQ, observation cairn & wind mast |
+| **Ranger Headquarters** | `(0, 0)` | `~2.2 m` (flat plateau) | Command Cabin (`EVERWILD HQ`), Equipment Garage, Parking Area + Ranger Truck, Fire Lookout Tower, Helipad (`H`), stepping-stone paths, Briefing Table, Map Kiosk, Radio Mast |
+| **Greenwood Forest** | `(-68, 42)` | `1.5 – 10.0 m` | Multi-variety pines, broadleaf trees, saplings, fallen logs, shrubs, winding loop trail, Everwild Creek bank & Wildlife Observation Point `(-55.5, 30.0)` |
+| **Pinewood Village** | `(76, 38)` | `2.8 – 6.5 m` | Six timber cottages, Community Hall `(76, 22.5)`, Forest Clinic `(89.5, 39.5)`, 6 streetlights, village cross-lanes & notice board |
+| **Highland Ridge** | `(0, -88)` | `18.0 – 28.0 m` | Elevated rocky granite massif, Summit Fire Lookout Tower `(0, -88)`, Scenic Viewpoint Terrace `(8.5, -82.5)`, anemometer mast & distant alpine peaks |
+
+## River & Bridge
+- **Everwild Creek:** Winding carved forest stream centered along `x ≈ -36.5 + 14 sin(0.032z - 0.55) + 5 cos(0.017z)` with animated scrolling ripple texture at water level `y = 0.72 m`.
+- **Wooden Footbridge:** `(-36.5, 24.5)`, arched deck `y = 2.15 m`, aligned to the HQ → Greenwood trail so players cross seamlessly above the creek.
 
 ## Road & Trail Network
 1. **HQ → Greenwood Trail:** Curved compacted earth trail from `(-12, 10)` through `(-40, 26)` into Greenwood Forest clearing `(-68, 42)`.

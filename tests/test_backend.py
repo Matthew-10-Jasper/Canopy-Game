@@ -15,7 +15,7 @@ def test_health_endpoint():
     data = r.json()
     assert data["status"] == "ok"
     assert data["game"] == "The Last Canopy"
-    assert data["phase"] == 1
+    assert data["phase"] == 2
     assert data["reserve"] == "Everwild Reserve"
 
 
@@ -30,6 +30,7 @@ def test_world_layout_has_all_four_locations():
         "pinewood_village",
         "highland_ridge",
     }
+    assert data["river"]["name"] == "Everwild Creek"
     for loc in data["locations"]:
         assert -150 <= loc["x"] <= 150
         assert -150 <= loc["z"] <= 150
@@ -39,7 +40,7 @@ def test_briefing_endpoint():
     r = client.get("/api/briefing")
     assert r.status_code == 200
     data = r.json()
-    assert data["phase"] == 1
+    assert data["phase"] == 2
     assert "Everwild Reserve" in data["summary"]
     assert len(data["objectives"]) >= 3
 

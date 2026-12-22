@@ -5,27 +5,35 @@ import { createPlayerController } from "./systems/controller.js";
 import { createInteractionSystem } from "./systems/interactions.js";
 import { loadSave, loadSettings, saveSettings, writeSave } from "./systems/storage.js";
 import { createCinematicController } from "./ui/cinematic.js";
+import { createDiscoveryBanner } from "./ui/discovery.js";
 import { createMainMenu } from "./ui/menu.js";
 import { createOverlays } from "./ui/overlays.js";
 import { buildWorldStructures } from "./world/buildings.js";
 import { getNearestLocation, PLAYER_SPAWN, QUALITY_PRESETS } from "./world/config.js";
-import { createAtmosphereMotes, createClouds, createForestFoliage, createSkyDome } from "./world/foliage.js";
-import { createTerrain } from "./world/terrain.js";
+import {
+  createAtmosphereMotes,
+  createClouds,
+  createForestFoliage,
+  createSkyDome,
+  createSoaringBirds,
+} from "./world/foliage.js";
+import { createDistantMountains, createTerrain } from "./world/terrain.js";
+import { createRiver } from "./world/water.js";
 
 const FALLBACK_BRIEFING = {
-  code: "EW-BRIEF-001",
+  code: "EW-BRIEF-002",
   date_label: "Day 1 · 16:15 Local Time",
   sender: "Regional Forestry Directorate",
   title: "Everwild Reserve — Morning Readiness Briefing",
   summary:
-    "Welcome to Everwild Reserve, Coordinator. Skies are clear and all four reserve sectors report nominal baseline conditions. Orient yourself around Ranger Headquarters, confirm trail links to Greenwood Forest and Pinewood Village, and verify visibility toward Highland Ridge.",
+    "Welcome to Everwild Reserve, Coordinator. Skies are clear and all four connected sectors — Ranger Headquarters, Greenwood Forest across Everwild Creek, Pinewood Village, and Highland Ridge — report healthy baseline conditions.",
   objectives: [
-    "Familiarize yourself with Ranger Headquarters and its interactive stations.",
-    "Inspect the Regional Map Kiosk to confirm all four sector coordinates.",
-    "Verify baseline communications at the Radio Mast and Fire Lookout Tower base.",
-    "Explore the trails toward Greenwood Forest, Pinewood Village, and Highland Ridge.",
+    "Inspect Ranger Headquarters (Cabin, Equipment Garage, Parking Lot, Helipad & Lookout Tower).",
+    "Cross the wooden footbridge over Everwild Creek into Greenwood Forest and visit the Wildlife Point.",
+    "Follow the gravel road to Pinewood Village (Community Hall, Clinic & Streetlights).",
+    "Climb the northern ridge trail to the Highland Ridge Lookout Tower & Scenic Viewpoint.",
   ],
-  note: "Phase 1 foundation state (offline fallback active). Active wildfire systems belong to later phases.",
+  note: "Phase 2 foundation state (offline fallback active). Wildfire simulation begins in Phase 3.",
 };
 
 // App state machine: "menu" | "cinematic" | "playing"
@@ -44,7 +52,7 @@ const hudPrompt = document.getElementById("hud-interact-prompt");
 const hudPromptText = document.getElementById("hud-interact-text");
 
 // ---------------------------------------------------------------------------
-// Three.js Renderer, Scene & Lightweight Golden-Afternoon Lighting
+// Renderer, Scene & Cinematic Warm Daylight Lighting
 // ---------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({
   canvas,
@@ -52,25 +60,25 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: "default",
 });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.06;
+renderer.toneMappingExposure = 1.08;
 renderer.setSize(window.innerWidth, window.innerHeight);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#A9C8D3");
-scene.fog = new THREE.FogExp2("#B8CECB", 0.0046);
+scene.fog = new THREE.FogExp2("#B8CECB", 0.0041);
 
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 420);
+const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 460);
 camera.position.set(22, 16, 26);
 
-// Warm sunlight + cool alpine hemisphere bounce
-const hemiLight = new THREE.HemisphereLight("#D8F1F8", "#3F5943", 0.85);
+// Natural sky-ground hemisphere bounce + warm golden sunlight + subtle fill rim
+const hemiLight = new THREE.HemisphereLight("#DCF4FB", "#3D5B42", 0.88);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight("#FFE6B8", 1.75);
-sunLight.position.set(68, 86, 52);
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 230;
-const sc = 88;
+const sunLight = new THREE.DirectionalLight("#FFE4B0", 1.82);
+sunLight.position.set(76, 92, 58);
+sunLight.shadow.camera.near = 12;
+sunLight.shadow.camera.far = 260;
+const sc = 96;
 sunLight.shadow.camera.left = -sc;
 sunLight.shadow.camera.right = sc;
 sunLight.shadow.camera.top = sc;
@@ -79,22 +87,28 @@ sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 
 // ---------------------------------------------------------------------------
-// World Assembly
+// World Assembly (single connected Everwild Reserve)
 // ---------------------------------------------------------------------------
 scene.add(createSkyDome());
+scene.add(createDistantMountains());
 const clouds = createClouds();
 scene.add(clouds);
 const motes = createAtmosphereMotes();
 scene.add(motes);
+const birds = createSoaringBirds();
+scene.add(birds.group);
+
 scene.add(createTerrain());
+const river = createRiver();
+scene.add(river.mesh);
 
 const structures = buildWorldStructures();
 scene.add(structures.group);
 
-let foliageObj = createForestFoliage(QUALITY_PRESETS[settings.quality]);
-scene.add(foliageObj.group);
+const foliage = createForestFoliage(QUALITY_PRESETS[settings.quality]);
+scene.add(foliage.group);
 
-const colliders = [...structures.colliders, ...foliageObj.treeColliders];
+const colliders = [...structures.colliders, ...foliage.treeColliders];
 
 const player = createPlayerCharacter();
 scene.add(player.mesh);
@@ -108,9 +122,15 @@ const controller = createPlayerController({
 });
 controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
 
-// ---------------------------------------------------------------------------
-// Quality preset application (low-end Pentium Gold friendly!)
-// ---------------------------------------------------------------------------
+// Expose lightweight diagnostic metrics for low-end hardware benchmarking
+window.__TLC_PERF__ = {
+  fps: 0,
+  drawCalls: () => renderer.info.render.calls,
+  triangles: () => renderer.info.render.triangles,
+  geometries: () => renderer.info.memory.geometries,
+  textures: () => renderer.info.memory.textures,
+};
+
 function applyQuality(presetKey) {
   const preset = QUALITY_PRESETS[presetKey] || QUALITY_PRESETS.balanced;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatio));
@@ -124,14 +144,14 @@ function applyQuality(presetKey) {
 applyQuality(settings.quality);
 
 // ---------------------------------------------------------------------------
-// Backend API helpers (graceful fallback if FastAPI is offline)
+// Backend API helpers (graceful fallback if FastAPI offline)
 // ---------------------------------------------------------------------------
 async function checkBackendHealth() {
   try {
-    const res = await fetch("/api/health", { method: "GET" });
+    const res = await fetch("/api/health");
     if (!res.ok) throw new Error("not ok");
     const data = await res.json();
-    menu.setBackendStatus(data.status === "ok");
+    menu.setBackendStatus(data.status === "ok", null, data.phase || 2);
   } catch {
     menu.setBackendStatus(false, "API Offline · Local Mode");
   }
@@ -151,7 +171,6 @@ function persistProgress() {
   const pos = player.mesh.position;
   writeSave({ x: pos.x, z: pos.z, yaw: player.mesh.rotation.y, briefingRead });
   menu.setContinueEnabled(true);
-  // Best-effort sync to FastAPI in-memory checkpoint
   fetch("/api/checkpoint", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -160,8 +179,10 @@ function persistProgress() {
 }
 
 // ---------------------------------------------------------------------------
-// UI Mounting (Menu, Opening Cinematic, Overlays)
+// UI Mounting (Menu, Cinematic, Discovery Banner, Overlays, Pause)
 // ---------------------------------------------------------------------------
+const discovery = createDiscoveryBanner();
+
 const overlays = createOverlays({
   settings,
   onSettingsChange(patch) {
@@ -188,14 +209,23 @@ function openMapModal() {
   overlays.openRegionalMap(p.x, p.z);
 }
 
+function openPauseModal() {
+  controller.setEnabled(false);
+  overlays.openPause({
+    onResume: () => controller.setEnabled(true),
+    onMap: openMapModal,
+    onBriefing: openBriefingModal,
+    onSettings: () => overlays.openSettings(),
+    onMainMenu: returnToMenu,
+  });
+}
+
 const interactions = createInteractionSystem({
   player,
   onInteract(spot) {
-    if (spot.action === "open_briefing") {
-      openBriefingModal();
-    } else if (spot.action === "open_map") {
-      openMapModal();
-    } else {
+    if (spot.action === "open_briefing") openBriefingModal();
+    else if (spot.action === "open_map") openMapModal();
+    else {
       controller.setEnabled(false);
       overlays.openStationInfo(spot.title, spot.body);
     }
@@ -215,6 +245,7 @@ function returnToMenu() {
   overlays.close();
   controller.setEnabled(false);
   hud.classList.add("hidden");
+  discovery.reset();
   menu.setVisible(true);
   menu.setContinueEnabled(Boolean(loadSave()));
 }
@@ -230,6 +261,7 @@ const cinematic = createCinematicController({
 const menu = createMainMenu({
   onNewGame() {
     briefingRead = false;
+    discovery.reset();
     controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
     persistProgress();
     menu.setVisible(false);
@@ -241,6 +273,7 @@ const menu = createMainMenu({
     const save = loadSave();
     if (!save) return;
     briefingRead = save.briefingRead;
+    discovery.reset();
     controller.setSpawn(save.x, save.z, save.yaw);
     enterPlayMode();
   },
@@ -252,12 +285,13 @@ const menu = createMainMenu({
 menu.setContinueEnabled(Boolean(loadSave()));
 uiRoot.appendChild(menu.el);
 uiRoot.appendChild(cinematic.el);
+uiRoot.appendChild(discovery.el);
 uiRoot.appendChild(overlays.el);
 
 // HUD button bindings
 document.getElementById("hud-btn-map").addEventListener("click", openMapModal);
 document.getElementById("hud-btn-briefing").addEventListener("click", openBriefingModal);
-document.getElementById("hud-btn-menu").addEventListener("click", returnToMenu);
+document.getElementById("hud-btn-menu").addEventListener("click", openPauseModal);
 
 // Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
@@ -270,7 +304,7 @@ window.addEventListener("keydown", (e) => {
     if (overlays.isOpen()) {
       overlays.close();
     } else if (mode === "playing") {
-      returnToMenu();
+      openPauseModal();
     }
     return;
   }
@@ -287,7 +321,6 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Resize handling
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
@@ -295,39 +328,52 @@ window.addEventListener("resize", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Main Animation Loop (delta clamped for stability)
+// Main Animation Loop (delta-clamped & low-end GPU friendly)
 // ---------------------------------------------------------------------------
 const clock = new THREE.Clock();
+let fpsAccum = 0;
+let fpsFrames = 0;
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.elapsedTime;
 
-  // Gentle ambient world life
+  fpsAccum += dt;
+  fpsFrames++;
+  if (fpsAccum >= 0.5) {
+    window.__TLC_PERF__.fps = Math.round(fpsFrames / fpsAccum);
+    fpsAccum = 0;
+    fpsFrames = 0;
+  }
+
+  // Lightweight ambient environmental animations
+  river.update(dt, elapsed);
+  foliage.updateWind(elapsed);
+  birds.update(elapsed);
+
   clouds.children.forEach((c) => {
     c.position.x += c.userData.speed * dt;
-    if (c.position.x > 190) c.position.x = -190;
+    if (c.position.x > 210) c.position.x = -210;
   });
   motes.rotation.y = elapsed * 0.015;
   if (structures.animProps.windVane) {
     structures.animProps.windVane.rotation.y += dt * 1.9;
   }
-  if (structures.animProps.beacon) {
-    const pulse = 0.75 + Math.sin(elapsed * 2.4) * 0.25;
-    structures.animProps.beacon.scale.setScalar(0.9 + pulse * 0.25);
-  }
+  structures.animProps.beacons.forEach((b, i) => {
+    const pulse = 0.8 + Math.sin(elapsed * 2.4 + i) * 0.2;
+    b.scale.setScalar(0.88 + pulse * 0.24);
+  });
   structures.animProps.rings.forEach((r, idx) => {
-    r.position.y += Math.sin(elapsed * 2.6 + idx) * 0.0022;
+    r.position.y += Math.sin(elapsed * 2.6 + idx) * 0.002;
     r.rotation.z = elapsed * 0.7 + idx;
   });
 
   if (mode === "menu") {
-    // Sweeping live scenic orbit around Ranger Headquarters & Reserve
-    const a = elapsed * 0.1;
-    camera.position.set(Math.sin(a) * 32 + 4, 15.5 + Math.sin(elapsed * 0.22) * 1.6, Math.cos(a) * 32);
-    camera.lookAt(0, 4.5, -6);
-    player.updateAnimation(dt, 0, elapsed);
+    const a = elapsed * 0.095;
+    camera.position.set(Math.sin(a) * 34 + 3, 16.5 + Math.sin(elapsed * 0.22) * 1.8, Math.cos(a) * 34);
+    camera.lookAt(0, 4.2, -5);
+    player.updateAnimation(dt, 0, elapsed, true);
   } else if (mode === "cinematic") {
     cinematic.update(dt);
   } else if (mode === "playing") {
@@ -339,6 +385,7 @@ function animate() {
     hudSectorDot.style.background = loc.color;
     hudSectorDot.style.boxShadow = `0 0 10px ${loc.color}`;
     hudCoords.textContent = `X ${p.x.toFixed(1)} · Z ${p.z.toFixed(1)} · ${p.y.toFixed(1)}m`;
+    discovery.notify(loc);
 
     const activeSpot = overlays.isOpen() ? null : interactions.update();
     hudPrompt.classList.toggle("hidden", !activeSpot);
