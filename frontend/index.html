@@ -18,12 +18,17 @@
           <div id="hud-coords" class="sector-coords">X 0.0 &middot; Z 13.5 &middot; 2.2m</div>
         </div>
       </div>
+      <div id="hud-weather-chip" class="hud-weather-chip hidden">
+        <span id="hud-weather-text">--°C · --% RH · -- km/h</span>
+        <span id="hud-risk-pill" class="risk-pill risk-low">LOW</span>
+      </div>
     </div>
 
     <div class="hud-top-right">
       <button id="hud-btn-map" class="hud-chip-btn" type="button">Map [M]</button>
-      <button id="hud-btn-briefing" class="hud-chip-btn" type="button">Briefing [B]</button>
-      <button id="hud-btn-menu" class="hud-chip-btn" type="button">Menu [Esc]</button>
+      <button id="hud-btn-briefing" class="hud-chip-btn" type="button">Command [B]</button>
+      <button id="hud-btn-reports" class="hud-chip-btn" type="button">Alerts [R] <span id="hud-alert-count" class="alert-count">0</span></button>
+      <button id="hud-btn-menu" class="hud-chip-btn" type="button">Pause [Esc]</button>
     </div>
 
     <div id="hud-interact-prompt" class="hud-interact-prompt hidden">

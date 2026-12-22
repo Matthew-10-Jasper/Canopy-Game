@@ -10,7 +10,7 @@ export function createMainMenu({ onNewGame, onContinue, onSettings, onCredits, o
   el.innerHTML = `
     <div class="menu-backdrop-grad"></div>
     <div class="menu-panel">
-      <p class="menu-eyebrow">EVERWILD RESERVE &middot; PHASE II</p>
+      <p class="menu-eyebrow">EVERWILD RESERVE &middot; PHASE III</p>
       <h1 class="menu-title">THE LAST<br/>CANOPY</h1>
       <p class="menu-tagline">Wildfire Emergency Response &middot; Coordinator Foundation</p>
 

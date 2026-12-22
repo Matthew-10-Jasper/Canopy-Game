@@ -15,7 +15,7 @@ def test_health_endpoint():
     data = r.json()
     assert data["status"] == "ok"
     assert data["game"] == "The Last Canopy"
-    assert data["phase"] == 2
+    assert data["phase"] == 3
     assert data["reserve"] == "Everwild Reserve"
 
 
@@ -40,7 +40,7 @@ def test_briefing_endpoint():
     r = client.get("/api/briefing")
     assert r.status_code == 200
     data = r.json()
-    assert data["phase"] == 2
+    assert data["phase"] == 3
     assert "Everwild Reserve" in data["summary"]
     assert len(data["objectives"]) >= 3
 

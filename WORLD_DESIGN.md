@@ -40,7 +40,25 @@ Playable reserve extent: **`x ∈ [-150, +150]`**, **`z ∈ [-150, +150]`** (`30
 
 ## Performance Budget (Low-End Hardware Target)
 Target: **Intel Pentium Gold · 8 GB RAM · Integrated Graphics**
-- Single procedural terrain mesh (`76 × 76` segments = ~11.5k triangles).
-- Instanced conifer canopies & trunks (`InstancedMesh`) to keep draw calls low (~35–45 total draw calls).
+- Single procedural terrain mesh (`88 × 88` segments).
+- Instanced multi-variety trees, saplings, logs, bushes, rocks, and grass (`InstancedMesh`).
+- Lightweight instanced wildfire flames, smoke billows, and ground discs (~6 draw calls total + 2 reusable `PointLight`s).
 - Capped device pixel ratio (`<= 1.5`) with Quality preset selector in Settings (`Low` / `Balanced` / `High`).
-- Shadows optional / `1024×1024` basic shadow map on Balanced, disabled on Low.
+
+## Phase 3 Wildfire Simulation Architecture
+> *Simplified educational game simulation — not a real-world wildfire prediction model.*
+
+- **Grid:** `6 × 6` zone grid covering `x, z ∈ [-120, +120]` (`40 m × 40 m` per zone, `12.5 ha` educational display scale = `450 ha` total).
+- **Default Origin:** `Z-4-1` (`-60, 60`) inside **Greenwood Forest**, seeded deterministically (`seed = 202603`).
+- **Zone States:** `HEALTHY`, `WARNING`, `BURNING`, `BURNED`.
+- **Natural & Artificial Barriers:** `river` (Everwild Creek, strongest damping `0.22×`), `rock` (high granite ridge `0.42×`), `road` (HQ clearing `0.56×`).
+- **Weather Curve:** Warm & breezy → Dry & gusty crosswind → Cooling & light evening rain (no external weather APIs).
+- **Emergency Reports:** Scripted, rule-key-deduplicated notifications (`INFO`, `WARNING`, `CRITICAL`) tied to live simulation state.
+- **API Endpoints:**
+  - `POST /api/simulation/start` — initialize/reset simulation
+  - `GET /api/simulation/state` — full snapshot (zones, weather, impact, reports, controls)
+  - `POST /api/simulation/tick` — advance controlled ticks (respects `paused`)
+  - `POST /api/simulation/control` — pause/resume and speed (`1`, `2`, `4`)
+  - `GET /api/simulation/weather` — current weather telemetry
+  - `GET /api/simulation/reports` — scripted emergency report log
+  - `GET /api/simulation/impact` — area, habitat, infrastructure, and sector impact stats

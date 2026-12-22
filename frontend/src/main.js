@@ -3,7 +3,9 @@ import "./style.css";
 import { createPlayerCharacter } from "./entities/player.js";
 import { createPlayerController } from "./systems/controller.js";
 import { createInteractionSystem } from "./systems/interactions.js";
+import { createSimulationClient } from "./systems/simulationClient.js";
 import { loadSave, loadSettings, saveSettings, writeSave } from "./systems/storage.js";
+import { createAlertStack } from "./ui/alerts.js";
 import { createCinematicController } from "./ui/cinematic.js";
 import { createDiscoveryBanner } from "./ui/discovery.js";
 import { createMainMenu } from "./ui/menu.js";
@@ -19,24 +21,23 @@ import {
 } from "./world/foliage.js";
 import { createDistantMountains, createTerrain } from "./world/terrain.js";
 import { createRiver } from "./world/water.js";
+import { createWildfireVisuals } from "./world/wildfireVisuals.js";
 
 const FALLBACK_BRIEFING = {
-  code: "EW-BRIEF-002",
+  code: "EW-BRIEF-003",
   date_label: "Day 1 · 16:15 Local Time",
   sender: "Regional Forestry Directorate",
-  title: "Everwild Reserve — Morning Readiness Briefing",
+  title: "Everwild Reserve — Wildfire Simulation Briefing",
   summary:
-    "Welcome to Everwild Reserve, Coordinator. Skies are clear and all four connected sectors — Ranger Headquarters, Greenwood Forest across Everwild Creek, Pinewood Village, and Highland Ridge — report healthy baseline conditions.",
+    "Automated sensors report an initial wildfire outbreak in Greenwood Forest. Use the Command Centre [B], Regional Fire Map [M], and Emergency Alerts [R] to monitor simplified fire spread and weather conditions.",
   objectives: [
-    "Inspect Ranger Headquarters (Cabin, Equipment Garage, Parking Lot, Helipad & Lookout Tower).",
-    "Cross the wooden footbridge over Everwild Creek into Greenwood Forest and visit the Wildlife Point.",
-    "Follow the gravel road to Pinewood Village (Community Hall, Clinic & Streetlights).",
-    "Climb the northern ridge trail to the Highland Ridge Lookout Tower & Scenic Viewpoint.",
+    "Monitor the outbreak in Greenwood Forest and track wind direction toward Everwild Creek and Highland Ridge.",
+    "Open the Regional Map [M] to inspect Healthy, Warning, Burning, and Burned zones.",
+    "Review Emergency Reports [R] and Command Centre controls (Pause, Resume, Speed).",
   ],
-  note: "Phase 2 foundation state (offline fallback active). Wildfire simulation begins in Phase 3.",
+  note: "Simplified educational game simulation (offline fallback active).",
 };
 
-// App state machine: "menu" | "cinematic" | "playing"
 let mode = "menu";
 let briefingRead = false;
 let saveTimer = 0;
@@ -48,29 +49,30 @@ const hud = document.getElementById("game-hud");
 const hudSectorName = document.getElementById("hud-sector-name");
 const hudSectorDot = document.getElementById("hud-sector-dot");
 const hudCoords = document.getElementById("hud-coords");
+const hudWeatherChip = document.getElementById("hud-weather-chip");
+const hudWeatherText = document.getElementById("hud-weather-text");
+const hudRiskPill = document.getElementById("hud-risk-pill");
+const hudAlertCount = document.getElementById("hud-alert-count");
 const hudPrompt = document.getElementById("hud-interact-prompt");
 const hudPromptText = document.getElementById("hud-interact-text");
 
 // ---------------------------------------------------------------------------
-// Renderer, Scene & Cinematic Warm Daylight Lighting
+// Renderer, Scene & Lighting
 // ---------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({
-  canvas,
-  antialias: true,
-  powerPreference: "default",
-});
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "default" });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.08;
 renderer.setSize(window.innerWidth, window.innerHeight);
 
+const BASE_FOG_COLOR = new THREE.Color("#B8CECB");
+const SMOKE_FOG_COLOR = new THREE.Color("#8D8782");
 const scene = new THREE.Scene();
-scene.background = new THREE.Color("#A9C8D3");
+scene.background = BASE_FOG_COLOR.clone();
 scene.fog = new THREE.FogExp2("#B8CECB", 0.0041);
 
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.3, 460);
 camera.position.set(22, 16, 26);
 
-// Natural sky-ground hemisphere bounce + warm golden sunlight + subtle fill rim
 const hemiLight = new THREE.HemisphereLight("#DCF4FB", "#3D5B42", 0.88);
 scene.add(hemiLight);
 
@@ -87,7 +89,7 @@ sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
 
 // ---------------------------------------------------------------------------
-// World Assembly (single connected Everwild Reserve)
+// World Assembly
 // ---------------------------------------------------------------------------
 scene.add(createSkyDome());
 scene.add(createDistantMountains());
@@ -108,21 +110,17 @@ scene.add(structures.group);
 const foliage = createForestFoliage(QUALITY_PRESETS[settings.quality]);
 scene.add(foliage.group);
 
+const wildfireVisuals = createWildfireVisuals(scene);
+scene.add(wildfireVisuals.group);
+
 const colliders = [...structures.colliders, ...foliage.treeColliders];
 
 const player = createPlayerCharacter();
 scene.add(player.mesh);
 
-const controller = createPlayerController({
-  player,
-  camera,
-  domElement: canvas,
-  colliders,
-  settings,
-});
+const controller = createPlayerController({ player, camera, domElement: canvas, colliders, settings });
 controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
 
-// Expose lightweight diagnostic metrics for low-end hardware benchmarking
 window.__TLC_PERF__ = {
   fps: 0,
   drawCalls: () => renderer.info.render.calls,
@@ -144,14 +142,59 @@ function applyQuality(presetKey) {
 applyQuality(settings.quality);
 
 // ---------------------------------------------------------------------------
-// Backend API helpers (graceful fallback if FastAPI offline)
+// Simulation Client & UI Integration
 // ---------------------------------------------------------------------------
+const discovery = createDiscoveryBanner();
+const alerts = createAlertStack();
+
+const simClient = createSimulationClient({
+  onStateUpdate(snap) {
+    wildfireVisuals.syncSnapshot(snap);
+    overlays.refreshSimulation(snap);
+    updateWeatherHud(snap);
+  },
+  onNewReports(freshReports) {
+    if (mode === "playing") alerts.push(freshReports);
+  },
+});
+
+function updateWeatherHud(snap) {
+  if (!snap || !snap.weather) return;
+  const w = snap.weather;
+  hudWeatherChip.classList.remove("hidden");
+  hudWeatherText.textContent = `${w.temperature_c}°C · ${w.humidity_pct}% RH · ${w.wind_cardinal} ${w.wind_speed_kmh} km/h${w.rainfall_mm > 0 ? ` · Rain ${w.rainfall_mm}mm` : ""}${snap.paused ? " · PAUSED" : ""}`;
+  hudRiskPill.textContent = w.risk_level;
+  hudRiskPill.className = `risk-pill risk-${(w.risk_level || "LOW").toLowerCase()}`;
+  hudAlertCount.textContent = String((snap.reports || []).length);
+}
+
+const overlays = createOverlays({
+  settings,
+  onSettingsChange(patch) {
+    Object.assign(settings, patch);
+    saveSettings(settings);
+    if (patch.quality) applyQuality(patch.quality);
+  },
+  onCloseAny() {
+    if (mode === "playing") controller.setEnabled(true);
+  },
+  simActions: {
+    onTogglePause: () => {
+      const s = simClient.getState();
+      if (s) simClient.setControl({ paused: !s.paused });
+    },
+    onSetSpeed: (speed) => simClient.setControl({ speed }),
+    onStep: () => simClient.advanceTick(1),
+    onReset: () => simClient.reset(202603),
+  },
+});
+
 async function checkBackendHealth() {
   try {
     const res = await fetch("/api/health");
     if (!res.ok) throw new Error("not ok");
     const data = await res.json();
-    menu.setBackendStatus(data.status === "ok", null, data.phase || 2);
+    menu.setBackendStatus(data.status === "ok", null, data.phase || 3);
   } catch {
     menu.setBackendStatus(false, "API Offline · Local Mode");
   }
@@ -178,35 +221,23 @@ function persistProgress() {
   }).catch(() => {});
 }
 
-// ---------------------------------------------------------------------------
-// UI Mounting (Menu, Cinematic, Discovery Banner, Overlays, Pause)
-// ---------------------------------------------------------------------------
-const discovery = createDiscoveryBanner();
-
-const overlays = createOverlays({
-  settings,
-  onSettingsChange(patch) {
-    Object.assign(settings, patch);
-    saveSettings(settings);
-    if (patch.quality) applyQuality(patch.quality);
-  },
-  onCloseAny() {
-    if (mode === "playing") controller.setEnabled(true);
-  },
-});
-
-async function openBriefingModal() {
+async function openCommandModal(tab = "briefing") {
   controller.setEnabled(false);
   briefingRead = true;
   const briefing = await fetchBriefing();
-  overlays.openBriefing(briefing);
+  overlays.openBriefing(briefing, simClient.getState(), tab);
   persistProgress();
 }
 
 function openMapModal() {
   controller.setEnabled(false);
   const p = player.mesh.position;
-  overlays.openRegionalMap(p.x, p.z);
+  overlays.openRegionalMap(p.x, p.z, simClient.getState());
+}
+
+function openReportsModal() {
+  controller.setEnabled(false);
+  overlays.openReports(simClient.getState());
 }
 
 function openPauseModal() {
@@ -214,7 +245,7 @@ function openPauseModal() {
   overlays.openPause({
     onResume: () => controller.setEnabled(true),
     onMap: openMapModal,
-    onBriefing: openBriefingModal,
+    onBriefing: () => openCommandModal("weather"),
     onSettings: () => overlays.openSettings(),
     onMainMenu: returnToMenu,
   });
@@ -223,8 +254,9 @@ function openPauseModal() {
 const interactions = createInteractionSystem({
   player,
   onInteract(spot) {
-    if (spot.action === "open_briefing") openBriefingModal();
+    if (spot.action === "open_briefing") openCommandModal("briefing");
     else if (spot.action === "open_map") openMapModal();
+    else if (spot.id === "radio_console") openCommandModal("reports");
     else {
       controller.setEnabled(false);
       overlays.openStationInfo(spot.title, spot.body);
@@ -237,6 +269,8 @@ function enterPlayMode() {
   menu.setVisible(false);
   hud.classList.remove("hidden");
   controller.setEnabled(true);
+  const snap = simClient.getState();
+  if (snap) updateWeatherHud(snap);
 }
 
 function returnToMenu() {
@@ -254,7 +288,7 @@ const cinematic = createCinematicController({
   camera,
   onComplete() {
     enterPlayMode();
-    openBriefingModal();
+    openCommandModal("briefing");
   },
 });
 
@@ -264,6 +298,7 @@ const menu = createMainMenu({
     discovery.reset();
     controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
     persistProgress();
+    simClient.reset(202603);
     menu.setVisible(false);
     hud.classList.add("hidden");
     mode = "cinematic";
@@ -275,6 +310,7 @@ const menu = createMainMenu({
     briefingRead = save.briefingRead;
     discovery.reset();
     controller.setSpawn(save.x, save.z, save.yaw);
+    simClient.init();
     enterPlayMode();
   },
   onSettings: () => overlays.openSettings(),
@@ -286,14 +322,14 @@ menu.setContinueEnabled(Boolean(loadSave()));
 uiRoot.appendChild(menu.el);
 uiRoot.appendChild(cinematic.el);
 uiRoot.appendChild(discovery.el);
+uiRoot.appendChild(alerts.el);
 uiRoot.appendChild(overlays.el);
 
-// HUD button bindings
 document.getElementById("hud-btn-map").addEventListener("click", openMapModal);
-document.getElementById("hud-btn-briefing").addEventListener("click", openBriefingModal);
+document.getElementById("hud-btn-briefing").addEventListener("click", () => openCommandModal("weather"));
+document.getElementById("hud-btn-reports").addEventListener("click", openReportsModal);
 document.getElementById("hud-btn-menu").addEventListener("click", openPauseModal);
 
-// Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
   if (mode === "cinematic" && (e.code === "Space" || e.code === "Escape")) {
     e.preventDefault();
@@ -301,11 +337,8 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.code === "Escape") {
-    if (overlays.isOpen()) {
-      overlays.close();
-    } else if (mode === "playing") {
-      openPauseModal();
-    }
+    if (overlays.isOpen()) overlays.close();
+    else if (mode === "playing") openPauseModal();
     return;
   }
   if (mode === "playing" && !overlays.isOpen()) {
@@ -314,7 +347,11 @@ window.addEventListener("keydown", (e) => {
       return;
     }
     if (e.code === "KeyB") {
-      openBriefingModal();
+      openCommandModal("weather");
+      return;
+    }
+    if (e.code === "KeyR") {
+      openReportsModal();
       return;
     }
     interactions.handleKeyDown(e, true);
@@ -328,7 +365,7 @@ window.addEventListener("resize", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Main Animation Loop (delta-clamped & low-end GPU friendly)
+// Main Animation Loop
 // ---------------------------------------------------------------------------
 const clock = new THREE.Clock();
 let fpsAccum = 0;
@@ -347,19 +384,18 @@ function animate() {
     fpsFrames = 0;
   }
 
-  // Lightweight ambient environmental animations
   river.update(dt, elapsed);
   foliage.updateWind(elapsed);
   birds.update(elapsed);
+  wildfireVisuals.update(elapsed, player.mesh.position);
+  simClient.update(dt, mode === "playing");
 
   clouds.children.forEach((c) => {
     c.position.x += c.userData.speed * dt;
     if (c.position.x > 210) c.position.x = -210;
   });
   motes.rotation.y = elapsed * 0.015;
-  if (structures.animProps.windVane) {
-    structures.animProps.windVane.rotation.y += dt * 1.9;
-  }
+  if (structures.animProps.windVane) structures.animProps.windVane.rotation.y += dt * 1.9;
   structures.animProps.beacons.forEach((b, i) => {
     const pulse = 0.8 + Math.sin(elapsed * 2.4 + i) * 0.2;
     b.scale.setScalar(0.88 + pulse * 0.24);
@@ -368,6 +404,13 @@ function animate() {
     r.position.y += Math.sin(elapsed * 2.6 + idx) * 0.002;
     r.rotation.z = elapsed * 0.7 + idx;
   });
+
+  // Subtle lightweight smoke visibility fog near active fire zones
+  const smokeNear = wildfireVisuals.getLocalSmokeDensity(player.mesh.position);
+  const targetFogDensity = 0.0041 + smokeNear * 0.0068;
+  scene.fog.density += (targetFogDensity - scene.fog.density) * Math.min(1, dt * 1.8);
+  scene.fog.color.copy(BASE_FOG_COLOR).lerp(SMOKE_FOG_COLOR, smokeNear * 0.58);
+  scene.background.copy(scene.fog.color);
 
   if (mode === "menu") {
     const a = elapsed * 0.095;
@@ -402,4 +445,5 @@ function animate() {
 }
 
 checkBackendHealth();
+simClient.init();
 animate();

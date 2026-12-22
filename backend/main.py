@@ -16,10 +16,18 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from backend.simulation import (
+    SimulationControlRequest,
+    SimulationStartRequest,
+    SimulationTickRequest,
+    get_or_create_simulation,
+    start_simulation,
+)
+
 app = FastAPI(
     title="The Last Canopy API",
-    version="0.2.0-phase2",
-    description="Phase 2 connected Everwild Reserve API.",
+    version="0.3.0-phase3",
+    description="Phase 3 wildfire and emergency simulation API for Everwild Reserve.",
 )
 
 app.add_middleware(
@@ -76,23 +84,23 @@ WORLD_LOCATIONS: list[dict[str, Any]] = [
 ]
 
 INITIAL_BRIEFING: dict[str, Any] = {
-    "phase": 2,
-    "code": "EW-BRIEF-002",
-    "title": "Everwild Reserve — Connected Sector Briefing",
+    "phase": 3,
+    "code": "EW-BRIEF-003",
+    "title": "Everwild Reserve — Wildfire Simulation Briefing",
     "date_label": "Day 1 · 16:15 Local Time",
     "sender": "Regional Forestry Directorate",
     "summary": (
-        "Welcome to Everwild Reserve, Coordinator. Skies are clear, Everwild Creek runs steady, "
-        "and all four connected sectors — Ranger Headquarters, Greenwood Forest, Pinewood Village, "
-        "and Highland Ridge — report healthy baseline conditions."
+        "Alert, Coordinator. Automated ridge sensors have detected an initial wildfire outbreak "
+        "in Greenwood Forest. Use the Command Centre, Regional Map, weather telemetry, and "
+        "emergency reports to monitor simplified fire progression across all four sectors of Everwild Reserve."
     ),
     "objectives": [
-        "Inspect Ranger Headquarters (Command Cabin, Equipment Garage, Parking Lot, Helipad & Lookout Tower).",
-        "Cross the wooden footbridge over Everwild Creek to explore Greenwood Forest and its Wildlife Point.",
-        "Follow the gravel road to Pinewood Village (Community Hall, Clinic & Streetlights).",
-        "Ascend the northern trail to the Highland Ridge Lookout Tower and Scenic Viewpoint.",
+        "Monitor the outbreak in Greenwood Forest and track wind direction toward the creek and ridge.",
+        "Open the Regional Map [M] to inspect Healthy, Warning, Burning, and Burned zones.",
+        "Review Emergency Reports [R] and Command Centre controls (Pause, Resume, Speed).",
+        "Observe how Everwild Creek, humidity, wind, and rainfall influence fire progression.",
     ],
-    "note": "Phase 2 healthy world state: active wildfire simulation and firefighting begin in later phases.",
+    "note": "Simplified educational game simulation — active firefighting and rescue missions begin in Phase 4+.",
 }
 
 
@@ -113,7 +121,7 @@ def health_check() -> dict[str, Any]:
         "status": "ok",
         "game": "The Last Canopy",
         "reserve": "Everwild Reserve",
-        "phase": 2,
+        "phase": 3,
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -148,3 +156,66 @@ def save_checkpoint(payload: CheckpointPayload) -> dict[str, Any]:
         }
     )
     return {"saved": True, "checkpoint": _latest_checkpoint}
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 Wildfire & Emergency Simulation Endpoints
+# ---------------------------------------------------------------------------
+
+@app.post("/api/simulation/start")
+def api_simulation_start(req: SimulationStartRequest | None = None) -> dict[str, Any]:
+    """Start or reset the deterministic Everwild Reserve wildfire simulation."""
+    sim = start_simulation(req or SimulationStartRequest())
+    return sim.get_snapshot()
+
+
+@app.get("/api/simulation/state")
+def api_simulation_state() -> dict[str, Any]:
+    """Return full current wildfire simulation state."""
+    return get_or_create_simulation().get_snapshot()
+
+
+@app.post("/api/simulation/tick")
+def api_simulation_tick(req: SimulationTickRequest | None = None) -> dict[str, Any]:
+    """Advance simulation by controlled ticks (honors pause unless force=True)."""
+    payload = req or SimulationTickRequest()
+    sim = get_or_create_simulation()
+    advanced = sim.step(steps=payload.steps, force=payload.force)
+    snap = sim.get_snapshot()
+    snap["advanced"] = advanced
+    return snap
+
+
+@app.post("/api/simulation/control")
+def api_simulation_control(req: SimulationControlRequest) -> dict[str, Any]:
+    """Update simulation pause state or speed (1x, 2x, 4x)."""
+    sim = get_or_create_simulation()
+    if req.paused is not None:
+        sim.paused = req.paused
+    if req.speed is not None:
+        if req.speed not in (1, 2, 4):
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail="Speed must be 1, 2, or 4.")
+        sim.speed = req.speed
+    return sim.get_snapshot()
+
+
+@app.get("/api/simulation/weather")
+def api_simulation_weather() -> dict[str, Any]:
+    """Return current in-game weather telemetry."""
+    sim = get_or_create_simulation()
+    return {"sim_time": sim.get_snapshot()["sim_time"], "weather": dict(sim.weather)}
+
+
+@app.get("/api/simulation/reports")
+def api_simulation_reports() -> dict[str, Any]:
+    """Return scripted emergency reports generated so far."""
+    sim = get_or_create_simulation()
+    return {"count": len(sim.reports), "reports": list(sim.reports)}
+
+
+@app.get("/api/simulation/impact")
+def api_simulation_impact() -> dict[str, Any]:
+    """Return environmental impact metrics across Everwild Reserve."""
+    sim = get_or_create_simulation()
+    return {"sim_time": sim.get_snapshot()["sim_time"], "impact": sim.get_impact()}

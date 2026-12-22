@@ -18,10 +18,15 @@
 - Animated flowing water, wind-swaying canopies/grass, soaring birds, clouds, and dust motes.
 - Player jump (`Space`) with gravity/coyote time, **camera collision ray-stepping**, pause menu (`Esc`), and **Location Discovery Banner**.
 
-## Phase 3: Wildfire Simulation Engine (NOT STARTED)
-- Grid/sector wildfire ignition & wind-driven spread simulation.
-- Smoke plumes, ember glow, heat-index map overlay on the regional map.
-- Dynamic environmental transition from healthy canopy to threatened zones.
+## Phase 3: Wildfire & Emergency Simulation (CURRENT — COMPLETE)
+- Deterministic 6×6 zone-based educational wildfire simulation (`backend/simulation.py`, 36 zones = 450 ha).
+- Zone states: `HEALTHY`, `WARNING`, `BURNING`, `BURNED` with fuel load, vegetation density, moisture, slope, wind alignment, humidity, rainfall, and river/road/rock barriers.
+- Dynamic scripted weather progression (temperature, humidity, wind speed/direction, rainfall, dryness, risk level).
+- Lightweight 3D `InstancedMesh` flames, wind-leaning smoke billows, ground state overlays, 2 reusable local `PointLight`s, and subtle proximity smoke visibility fog.
+- Scripted, deduplicated emergency reporting system (`INFO` / `WARNING` / `CRITICAL` with simulated timestamps).
+- Upgraded Regional Fire Map (`M`) with 6×6 zones, fire origin, wind compass arrow, and hazardous route highlights.
+- Upgraded HQ Command Centre (`B`) with Briefing, Weather & Sim controls (`Pause`/`Resume`/`1×`/`2×`/`4×`/`+1 Tick`/`Reset`), Environmental Impact, and Reports (`R`).
+- FastAPI simulation endpoints: `/api/simulation/start`, `/state`, `/tick`, `/control`, `/weather`, `/reports`, `/impact`.
 
 ## Phase 4: Firefighting & Response Mechanics (NOT STARTED)
 - Coordinator firefighting tools, firebreak clearing, water-drop requests via helipad.
