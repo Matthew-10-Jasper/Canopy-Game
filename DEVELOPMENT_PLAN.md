@@ -40,5 +40,10 @@
 - 3 deterministic endings evaluated from cumulative gameplay (`THE FOREST LIVES`, `A COSTLY VICTORY`, `THE BURNING LEGACY`) with full End-of-Game Report & restart flow.
 - API routes: `/api/emergency/state`, `/mission/interact`, `/team/assign`, `/team/release`, `/reset`, `/api/ai/briefing`, `/api/consequences`, `/api/ending/evaluate`.
 
-## Phase 6: Campaign Polish & Release (NOT STARTED)
+## Phase 6: Final Polish, Optimisation, Testing & Release (COMPLETE — v1.0)
+- Original procedural Web Audio API soundscape (`frontend/src/systems/audio.js`) with Master, Ambience/Music, Effects volumes, Mute toggle, wind/creek/fire spatialization, bird chirps, footsteps, alert chimes, and ending chords.
+- Character interaction/reach animation, sprint lean, NPC idle/grazing animations.
+- Hardened v2 save/restore persistence (`frontend/src/systems/storage.js`) with corrupt-save resilience & two-click Reset Saved Progress.
+- Accessibility polish: colour-independent alert symbols (`▲`, `◆`, `●`), optional FPS counter badge, updated v1.0 Main Menu & wildfire-focused opening cinematic.
+- Clean unified `/api/game/reset` endpoint & full release verification (`pytest`, `npm run check`, `vite build`).
 - Full campaign arc, multiple evaluation outcomes, audio mix, accessibility, and final Pentium-class profiling.

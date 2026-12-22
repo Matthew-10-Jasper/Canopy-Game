@@ -191,6 +191,20 @@ export function createMissionMarkers() {
         b.userData.ring.scale.set(s, s, 1);
       }
     });
+    // Subtle NPC idle bob / deer grazing movement so actors feel alive
+    if (actors.missing_hikers_target?.visible) {
+      actors.missing_hikers_target.children[0].position.y = Math.abs(Math.sin(elapsed * 2.6)) * 0.08;
+      actors.missing_hikers_target.children[1].rotation.z = Math.sin(elapsed * 3.1) * 0.05;
+    }
+    if (actors.village_evacuation_target?.visible) {
+      actors.village_evacuation_target.children.slice(0, 3).forEach((p, idx) => {
+        p.position.y = Math.abs(Math.sin(elapsed * 2.2 + idx * 1.1)) * 0.05;
+      });
+    }
+    if (actors.wildlife_protection_target?.visible) {
+      actors.wildlife_protection_target.children[0].position.y = Math.sin(elapsed * 1.9) * 0.05;
+      actors.wildlife_protection_target.children[1].rotation.y = 0.7 + Math.sin(elapsed * 1.1) * 0.16;
+    }
     if (escortMarker.visible && playerPos) {
       escortMarker.position.set(playerPos.x, playerPos.y + 0.35, playerPos.z);
       escortMarker.rotation.z = elapsed * 1.4;

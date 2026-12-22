@@ -15,7 +15,8 @@ def test_health_endpoint():
     data = r.json()
     assert data["status"] == "ok"
     assert data["game"] == "The Last Canopy"
-    assert data["phase"] == 5
+    assert data["phase"] == 6
+    assert data["version"] == "1.0.0"
     assert data["reserve"] == "Everwild Reserve"
 
 

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "check": "node --check src/main.js && node --check src/world/config.js && node --check src/world/terrain.js && node --check src/world/water.js && node --check src/world/buildings.js && node --check src/world/foliage.js && node --check src/world/wildfireVisuals.js && node --check src/world/missionMarkers.js && node --check src/entities/player.js && node --check src/systems/controller.js && node --check src/systems/interactions.js && node --check src/systems/storage.js && node --check src/systems/simulationClient.js && node --check src/systems/emergencyClient.js && node --check src/ui/menu.js && node --check src/ui/cinematic.js && node --check src/ui/discovery.js && node --check src/ui/alerts.js && node --check src/ui/overlays.js"
+    "check": "node --check src/main.js && node --check src/world/config.js && node --check src/world/terrain.js && node --check src/world/water.js && node --check src/world/buildings.js && node --check src/world/foliage.js && node --check src/world/wildfireVisuals.js && node --check src/world/missionMarkers.js && node --check src/entities/player.js && node --check src/systems/controller.js && node --check src/systems/interactions.js && node --check src/systems/storage.js && node --check src/systems/audio.js && node --check src/systems/simulationClient.js && node --check src/systems/emergencyClient.js && node --check src/ui/menu.js && node --check src/ui/cinematic.js && node --check src/ui/discovery.js && node --check src/ui/alerts.js && node --check src/ui/overlays.js"
   },
   "dependencies": {
     "three": "^0.174.0"

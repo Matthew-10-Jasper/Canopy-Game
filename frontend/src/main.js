@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import "./style.css";
 import { createPlayerCharacter } from "./entities/player.js";
+import { createAudioSystem } from "./systems/audio.js";
 import { createPlayerController } from "./systems/controller.js";
 import { createEmergencyClient } from "./systems/emergencyClient.js";
 import { createInteractionSystem } from "./systems/interactions.js";
 import { createSimulationClient } from "./systems/simulationClient.js";
-import { loadSave, loadSettings, saveSettings, writeSave } from "./systems/storage.js";
+import { clearSave, loadSave, loadSettings, saveSettings, writeSave } from "./systems/storage.js";
 import { createAlertStack } from "./ui/alerts.js";
 import { createCinematicController } from "./ui/cinematic.js";
 import { createDiscoveryBanner } from "./ui/discovery.js";
@@ -21,7 +22,7 @@ import {
   createSoaringBirds,
 } from "./world/foliage.js";
 import { createMissionMarkers } from "./world/missionMarkers.js";
-import { createDistantMountains, createTerrain } from "./world/terrain.js";
+import { createDistantMountains, createTerrain, getDistanceToRiver } from "./world/terrain.js";
 import { createRiver } from "./world/water.js";
 import { createWildfireVisuals } from "./world/wildfireVisuals.js";
 
@@ -44,6 +45,8 @@ let mode = "menu";
 let briefingRead = false;
 let saveTimer = 0;
 let activeMissionSpot = null;
+let prevPx = PLAYER_SPAWN.x;
+let prevPz = PLAYER_SPAWN.z;
 
 const settings = loadSettings();
 const canvas = document.getElementById("game-canvas");
@@ -58,6 +61,10 @@ const hudRiskPill = document.getElementById("hud-risk-pill");
 const hudAlertCount = document.getElementById("hud-alert-count");
 const hudPrompt = document.getElementById("hud-interact-prompt");
 const hudPromptText = document.getElementById("hud-interact-text");
+const hudFps = document.getElementById("hud-fps");
+const audio = createAudioSystem(settings);
+window.addEventListener("pointerdown", () => audio.unlock(), { once: true });
+window.addEventListener("keydown", () => audio.unlock(), { once: true });
 
 // ---------------------------------------------------------------------------
 // Renderer, Scene & Lighting
@@ -171,7 +178,15 @@ const simClient = createSimulationClient({
     emergencyClient.refresh();
   },
   onNewReports(freshReports) {
-    if (mode === "playing") alerts.push(freshReports);
+    if (mode === "playing") {
+      alerts.push(freshReports);
+      const topSev = freshReports.some((r) => r.severity === "CRITICAL")
+        ? "CRITICAL"
+        : freshReports.some((r) => r.severity === "WARNING")
+        ? "WARNING"
+        : "INFO";
+      audio.playAlert(topSev);
+    }
   },
 });
 
@@ -189,9 +204,12 @@ async function restartWholeOperation() {
   briefingRead = false;
   discovery.reset();
   controller.setSpawn(PLAYER_SPAWN.x, PLAYER_SPAWN.z, PLAYER_SPAWN.yaw);
+  try {
+    await fetch("/api/game/reset", { method: "POST" });
+  } catch {}
+  await simClient.init();
+  await emergencyClient.refresh();
   persistProgress();
-  await simClient.reset(202603);
-  await emergencyClient.reset();
   enterPlayMode();
 }
 
@@ -201,9 +219,16 @@ const overlays = createOverlays({
     Object.assign(settings, patch);
     saveSettings(settings);
     if (patch.quality) applyQuality(patch.quality);
+    if ("showFps" in patch) hudFps.classList.toggle("hidden", !settings.showFps);
+    audio.updateSettings(patch);
   },
   onCloseAny() {
     if (mode === "playing") controller.setEnabled(true);
+  },
+  onResetSave() {
+    clearSave();
+    menu.setContinueEnabled(false);
+    audio.playUiClick();
   },
   simActions: {
     onTogglePause: () => {
@@ -224,6 +249,7 @@ const overlays = createOverlays({
     onEvaluateEnding: async () => {
       try {
         const rep = await emergencyClient.evaluateEnding();
+        audio.playEndingChord(rep.tone);
         overlays.openEndingReport(rep);
       } catch (err) {
         alerts.push([{ severity: "WARNING", sim_time: "", message: err.message }]);
@@ -256,7 +282,17 @@ async function fetchBriefing() {
 
 function persistProgress() {
   const pos = player.mesh.position;
-  writeSave({ x: pos.x, z: pos.z, yaw: player.mesh.rotation.y, briefingRead });
+  const completedMissions = (emergencyClient.getState()?.missions || [])
+    .filter((m) => m.status === "COMPLETED")
+    .map((m) => m.id);
+  writeSave({
+    x: pos.x,
+    z: pos.z,
+    yaw: player.mesh.rotation.y,
+    briefingRead,
+    completedMissions,
+    simTick: simClient.getState()?.tick || 0,
+  });
   menu.setContinueEnabled(true);
   fetch("/api/checkpoint", {
     method: "POST",
@@ -403,8 +439,16 @@ window.addEventListener("keydown", (e) => {
       return;
     }
     if (e.code === "KeyE" && activeMissionSpot) {
-      emergencyClient.interactMission(activeMissionSpot.missionId, activeMissionSpot.action);
+      player.triggerInteract();
+      audio.playInteract();
+      emergencyClient.interactMission(activeMissionSpot.missionId, activeMissionSpot.action).then((ok) => {
+        if (ok && activeMissionSpot.action === "deliver") audio.playMissionComplete();
+      });
       return;
+    }
+    if (e.code === "KeyE" && interactions.getActive()) {
+      player.triggerInteract();
+      audio.playInteract();
     }
     interactions.handleKeyDown(e, true);
   }
@@ -432,6 +476,7 @@ function animate() {
   fpsFrames++;
   if (fpsAccum >= 0.5) {
     window.__TLC_PERF__.fps = Math.round(fpsFrames / fpsAccum);
+    if (settings.showFps) hudFps.textContent = `${window.__TLC_PERF__.fps} FPS`;
     fpsAccum = 0;
     fpsFrames = 0;
   }
@@ -459,6 +504,21 @@ function animate() {
   });
 
   const smokeNear = wildfireVisuals.getLocalSmokeDensity(player.mesh.position);
+  const simSnap = simClient.getState();
+  const creekDist = getDistanceToRiver(player.mesh.position.x, player.mesh.position.z).dist;
+  const moveDelta = Math.hypot(player.mesh.position.x - prevPx, player.mesh.position.z - prevPz);
+  prevPx = player.mesh.position.x;
+  prevPz = player.mesh.position.z;
+  const speedNow = dt > 0 ? moveDelta / dt : 0;
+  audio.update(dt, {
+    isPlaying: mode === "playing" && !overlays.isOpen(),
+    moving: mode === "playing" && !overlays.isOpen() && controller.isGrounded() && speedNow > 1.2,
+    sprinting: speedNow > 9.5,
+    windSpeed: simSnap?.weather?.wind_speed_kmh || 16,
+    creekDist,
+    fireNear: smokeNear,
+    forestHealth: simSnap?.impact?.forest_condition_pct ?? 90,
+  });
   const targetFogDensity = 0.0041 + smokeNear * 0.0068;
   scene.fog.density += (targetFogDensity - scene.fog.density) * Math.min(1, dt * 1.8);
   scene.fog.color.copy(BASE_FOG_COLOR).lerp(SMOKE_FOG_COLOR, smokeNear * 0.58);
@@ -499,6 +559,7 @@ function animate() {
   renderer.render(scene, camera);
 }
 
+hudFps.classList.toggle("hidden", !settings.showFps);
 checkBackendHealth();
 simClient.init().then(() => emergencyClient.refresh());
 animate();

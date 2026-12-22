@@ -757,6 +757,21 @@ html, body {
 .ending-modal.tone-hopeful { border-color: rgba(52, 211, 153, 0.6); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 46px rgba(52, 211, 153, 0.2); }
 .ending-modal.tone-somber { border-color: rgba(244, 63, 94, 0.6); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72), 0 0 46px rgba(244, 63, 94, 0.22); }
 
+.hud-fps {
+  position: fixed;
+  right: 18px;
+  bottom: 16px;
+  z-index: 18;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--border);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--teal);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 760px) {
   .menu-overlay { padding: 28px 24px 20px; }
   .map-layout { grid-template-columns: 1fr; }

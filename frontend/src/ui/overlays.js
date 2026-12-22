@@ -40,6 +40,7 @@ export function createOverlays({
   simActions,
   emergencyActions,
   onRestartAll,
+  onResetSave,
 }) {
   const host = document.createElement("div");
   host.id = "modal-host";
@@ -638,13 +639,21 @@ export function createOverlays({
       .map(([k, v]) => `<option value="${k}" ${settings.quality === k ? "selected" : ""}>${v.label}</option>`)
       .join("");
     card.innerHTML = `
-      ${renderHeader("PREFERENCES", "Settings")}
+      ${renderHeader("PREFERENCES & ACCESSIBILITY", "Settings")}
       <div class="settings-form">
         <label class="setting-row"><span>Graphics Quality</span><select id="set-quality">${qualityOpts}</select></label>
         <label class="setting-row"><span>Mouse Sensitivity (<strong id="sens-val">${settings.sensitivity.toFixed(1)}</strong>)</span><input id="set-sens" type="range" min="0.4" max="2.2" step="0.1" value="${settings.sensitivity}" /></label>
         <label class="setting-row checkbox-row"><span>Invert Vertical Camera Look</span><input id="set-invert" type="checkbox" ${settings.invertY ? "checked" : ""} /></label>
+        <label class="setting-row"><span>Master Volume (<strong id="vol-m-val">${Math.round((settings.masterVolume ?? 0.7) * 100)}%</strong>)</span><input id="set-vol-master" type="range" min="0" max="1" step="0.05" value="${settings.masterVolume ?? 0.7}" /></label>
+        <label class="setting-row"><span>Ambience &amp; Music (<strong id="vol-mu-val">${Math.round((settings.musicVolume ?? 0.55) * 100)}%</strong>)</span><input id="set-vol-music" type="range" min="0" max="1" step="0.05" value="${settings.musicVolume ?? 0.55}" /></label>
+        <label class="setting-row"><span>Effects (SFX) (<strong id="vol-s-val">${Math.round((settings.sfxVolume ?? 0.75) * 100)}%</strong>)</span><input id="set-vol-sfx" type="range" min="0" max="1" step="0.05" value="${settings.sfxVolume ?? 0.75}" /></label>
+        <label class="setting-row checkbox-row"><span>Mute All Audio</span><input id="set-muted" type="checkbox" ${settings.muted ? "checked" : ""} /></label>
+        <label class="setting-row checkbox-row"><span>Show Performance FPS Counter</span><input id="set-fps" type="checkbox" ${settings.showFps ? "checked" : ""} /></label>
       </div>
-      <div class="modal-actions"><button type="button" class="menu-btn primary compact" data-close>Save &amp; Close</button></div>
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button type="button" class="ctrl-btn danger" id="btn-reset-save">Reset Saved Progress</button>
+        <button type="button" class="menu-btn primary compact" data-close>Save &amp; Close</button>
+      </div>
     `;
     card.querySelector("#set-quality").addEventListener("change", (e) => onSettingsChange({ quality: e.target.value }));
     card.querySelector("#set-sens").addEventListener("input", (e) => {
@@ -653,6 +662,37 @@ export function createOverlays({
       onSettingsChange({ sensitivity: val });
     });
     card.querySelector("#set-invert").addEventListener("change", (e) => onSettingsChange({ invertY: e.target.checked }));
+    card.querySelector("#set-vol-master").addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      card.querySelector("#vol-m-val").textContent = `${Math.round(val * 100)}%`;
+      onSettingsChange({ masterVolume: val });
+    });
+    card.querySelector("#set-vol-music").addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      card.querySelector("#vol-mu-val").textContent = `${Math.round(val * 100)}%`;
+      onSettingsChange({ musicVolume: val });
+    });
+    card.querySelector("#set-vol-sfx").addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      card.querySelector("#vol-s-val").textContent = `${Math.round(val * 100)}%`;
+      onSettingsChange({ sfxVolume: val });
+    });
+    card.querySelector("#set-muted").addEventListener("change", (e) => onSettingsChange({ muted: e.target.checked }));
+    card.querySelector("#set-fps").addEventListener("change", (e) => onSettingsChange({ showFps: e.target.checked }));
+
+    const resetBtn = card.querySelector("#btn-reset-save");
+    let armed = false;
+    resetBtn.addEventListener("click", () => {
+      if (!armed) {
+        armed = true;
+        resetBtn.textContent = "Confirm Clear Save?";
+        setTimeout(() => { armed = false; resetBtn.textContent = "Reset Saved Progress"; }, 3500);
+        return;
+      }
+      onResetSave?.();
+      resetBtn.textContent = "Save Cleared ✓";
+      resetBtn.disabled = true;
+    });
     bindClose();
     host.classList.remove("hidden");
   }
@@ -662,8 +702,16 @@ export function createOverlays({
     activeModal = "other";
     card.className = "modal-card compact-card";
     card.innerHTML = `
-      ${renderHeader("PROJECT FOUNDATION", "Credits")}
-      <p class="modal-body"><strong>The Last Canopy</strong> — Phases 1–5 Complete<br/>Third-person 3D wildfire rescue, emergency management, AI intelligence &amp; consequence adventure.</p>
+      ${renderHeader("v1.0 RELEASE", "Credits")}
+      <p class="modal-body"><strong>The Last Canopy</strong> — Complete Phases 1–6<br/>A third-person 3D wildfire disaster-management adventure built around Everwild Reserve.</p>
+      <div class="briefing-box">
+        <ul>
+          <li>3D Engine: Three.js (ES Modules) + Vite</li>
+          <li>Backend &amp; Simulation: Python FastAPI, Pydantic (deterministic zone wildfire &amp; consequence engine)</li>
+          <li>Audio: Original procedural Web Audio API soundscape (zero external URLs)</li>
+          <li>AI Intelligence: Optional Google Gemini API with factual rule-based fallback</li>
+        </ul>
+      </div>
       <div class="modal-actions"><button type="button" class="menu-btn primary compact" data-close>Back</button></div>
     `;
     bindClose();

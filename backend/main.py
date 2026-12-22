@@ -35,8 +35,8 @@ from backend.simulation import (
 
 app = FastAPI(
     title="The Last Canopy API",
-    version="0.5.0-phase5",
-    description="Phase 1–5 Everwild Reserve wildfire, rescue, AI briefing, and consequence API.",
+    version="1.0.0",
+    description="Release API for The Last Canopy — Everwild Reserve (Phases 1–6).",
 )
 
 app.add_middleware(
@@ -130,7 +130,8 @@ def health_check() -> dict[str, Any]:
         "status": "ok",
         "game": "The Last Canopy",
         "reserve": "Everwild Reserve",
-        "phase": 5,
+        "phase": 6,
+        "version": "1.0.0",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -321,3 +322,16 @@ def api_ending_evaluate() -> dict[str, Any]:
     sim = get_or_create_simulation()
     em = get_emergency_manager()
     return evaluate_ending(sim, em)
+
+
+@app.post("/api/game/reset")
+def api_game_reset() -> dict[str, Any]:
+    """Reset both wildfire simulation and emergency state in one clean call."""
+    sim = start_simulation(SimulationStartRequest())
+    em = reset_emergency_manager()
+    return {
+        "reset": True,
+        "simulation": sim.get_snapshot(),
+        "emergency": em.get_snapshot(sim),
+        "consequences": compute_consequences(sim, em),
+    }

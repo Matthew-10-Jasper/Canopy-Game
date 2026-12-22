@@ -103,14 +103,29 @@ export function createPlayerCharacter() {
   root.add(shadowDisc);
 
   let walkPhase = 0;
+  let interactTimer = 0;
+
+  function triggerInteract() {
+    interactTimer = 0.55;
+  }
 
   function updateAnimation(dt, speedNorm, elapsed, isGrounded = true) {
+    if (interactTimer > 0) {
+      interactTimer = Math.max(0, interactTimer - dt);
+      const lift = Math.sin((interactTimer / 0.55) * Math.PI);
+      rightArm.rotation.x = -1.35 * lift;
+      leftArm.rotation.x *= 0.85;
+      bodyPivot.rotation.x = 0.14 * lift;
+      return;
+    }
+
     if (!isGrounded) {
       // Crisp airborne jump pose
       leftLeg.rotation.x = 0.42;
       rightLeg.rotation.x = -0.32;
       leftArm.rotation.x = -0.5;
       rightArm.rotation.x = -0.35;
+      bodyPivot.rotation.x = -0.06;
       bodyPivot.position.y = 0.05;
       return;
     }
@@ -122,14 +137,16 @@ export function createPlayerCharacter() {
       leftArm.rotation.x = -swing * 0.72;
       rightArm.rotation.x = swing * 0.72;
       bodyPivot.position.y = Math.abs(Math.sin(walkPhase)) * 0.06 * Math.min(1, speedNorm);
+      bodyPivot.rotation.x = speedNorm > 1.1 ? 0.11 : 0.04;
     } else {
       leftLeg.rotation.x *= 0.82;
       rightLeg.rotation.x *= 0.82;
       leftArm.rotation.x *= 0.82;
       rightArm.rotation.x *= 0.82;
+      bodyPivot.rotation.x *= 0.82;
       bodyPivot.position.y = Math.sin(elapsed * 2.1) * 0.02;
     }
   }
 
-  return { mesh: root, updateAnimation };
+  return { mesh: root, updateAnimation, triggerInteract };
 }

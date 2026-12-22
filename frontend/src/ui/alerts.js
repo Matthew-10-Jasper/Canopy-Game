@@ -14,10 +14,11 @@ export function createAlertStack() {
     reports.slice(-2).forEach((rep) => {
       const card = document.createElement("div");
       const sev = (rep.severity || "INFO").toLowerCase();
+      const sym = sev === "critical" ? "▲ " : sev === "warning" ? "◆ " : "● ";
       card.className = `alert-toast sev-${sev}`;
       card.innerHTML = `
         <div class="alert-toast-head">
-          <span class="sev-badge sev-${sev}">${rep.severity}</span>
+          <span class="sev-badge sev-${sev}">${sym}${rep.severity}</span>
           <span class="alert-time">${rep.sim_time || ""}</span>
         </div>
         <p class="alert-msg">${rep.message}</p>
