@@ -1,4 +1,4 @@
-# THE LAST CANOPY — v1.0 Release
+# Canopy-Game: THE LAST CANOPY — v1.0 Release
 
 A cinematic third-person 3D wildfire disaster-management adventure inside **Everwild Reserve** — built with **Three.js (ES Modules)**, **Vite**, **Python FastAPI**, and an original procedural **Web Audio API** soundscape.
 
